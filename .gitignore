@@ -3,3 +3,4 @@ __pycache__/
 renders/*.wav
 stem_*.score
 control/target/
+renders/*
