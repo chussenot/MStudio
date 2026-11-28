@@ -1,0 +1,4 @@
+.cache/
+__pycache__/
+renders/*.wav
+stem_*.score

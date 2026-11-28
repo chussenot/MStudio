@@ -1,0 +1,39 @@
+# MStudio
+
+Compositions written for the [Sonomorph](https://github.com/chussenot/sonomorph)
+advanced engine (the studio: a sampled orchestra and an analog-style synth,
+through buses, reverbs, delays and a limiter, from `.score` files).
+
+| Piece | Length | Source | Render |
+|---|---|---|---|
+| **Filament**: progressive electronic / orchestral disco, five movements | 8:50, 114 BPM | [`compositions/filament/`](compositions/filament/) | [`renders/filament.mp3`](renders/filament.mp3), [`renders/filament.qoa`](renders/filament.qoa) |
+
+## Layout
+
+| Path | What |
+|---|---|
+| `compositions/<piece>/compose.py` | The composition source: harmony, motifs, patterns, arrangement. Writes the score. |
+| `compositions/<piece>/palette.inc` | The piece's own instruments, in the studio's `inst` / `bus` / `aux` syntax. |
+| `compositions/<piece>/<piece>.score` | The generated native score. Committed, so a render needs no Python. |
+| `compositions/<piece>/NOTES.md` | Structure, instrumentation, and what the engine could not do. |
+| `renders/` | QOA (the engine's music format) and an MP3 for listening. |
+| `tools/analyze.py` | Measures a render against the form: length, loudness, crest and spectrum per section. |
+
+## Render
+
+```sh
+make          # fetch and build the engine at its pinned commit, compose, render
+make check    # per-section measurements (needs numpy)
+```
+
+Needs `git`, `cargo`, a C compiler, `python3` and, for the MP3, `ffmpeg`.
+The engine is pinned in the `Makefile` (`SONOMORPH_REV`). A render is
+deterministic on one machine: the same score gives the same bytes.
+
+## Why a generator
+
+A `.score` is a flat list of timed notes and ramps: the format has no
+patterns, sections or repeats. `compose.py` is the smallest layer that adds
+them, and it emits plain `.score`, so nothing in the engine changed. If
+more pieces follow, the reusable half of it (chords, voice leading, the
+step and beat writers) is the part to lift into a shared module.
