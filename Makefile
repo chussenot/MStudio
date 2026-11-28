@@ -3,6 +3,7 @@
 #   make            compose and render every deliverable of Filament
 #   make check      measure the render against the form (needs numpy)
 #   make clean
+#   make control    test the control-surface crate (needs cargo only)
 #
 # The engine is not vendored: it is fetched at a pinned commit and built
 # once into .cache/ (needs git, cargo and a C compiler).
@@ -48,4 +49,7 @@ check: renders/filament.wav
 clean:
 	rm -f renders/filament.wav
 
-.PHONY: all check clean
+control:
+	cd control && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+
+.PHONY: all check clean control

@@ -1,0 +1,463 @@
+# The default MStudio mapping for the Reloop Keypad Pro.
+#
+# Six modes, as CONTROL_MODES.md describes them. The targets are names the
+# application will give meaning to; none exists yet, so this file fixes the
+# vocabulary, not behaviour. It is checked against the profile by the tests:
+# every control named here is one the profile declares.
+#
+
+device = "Reloop Keypad Pro"
+start_mode = "instrument"
+
+# ---------------------------------------------------------- every mode
+[[global]]
+control = "play"
+action = "invoke"
+target = "transport.play"
+
+[[global]]
+control = "stop"
+action = "invoke"
+target = "transport.stop"
+
+[[global]]
+control = "record"
+action = "invoke"
+target = "transport.record"
+
+[[global]]
+control = "loop"
+action = "toggle"
+target = "transport.loop"
+
+[[global]]
+control = "metronome"
+action = "toggle"
+target = "transport.metronome"
+
+[[global]]
+control = "tap"
+action = "invoke"
+target = "transport.tap"
+
+[[global]]
+control = "undo"
+action = "invoke"
+target = "edit.undo"
+
+[[global]]
+control = "master_fader"
+action = "set"
+target = "master.gain"
+min = -60.0
+max = 0.0
+default = 0.0
+
+[[global]]
+control = "nav"
+action = "nudge"
+target = "surface.focus"
+min = 0.0
+max = 127.0
+step = 1.0
+
+# The six modes sit on the strips' select buttons, 1 to 6, while the
+# surface is in a mode that does not use them. Sequencer and mixer rebind
+# them below, and are left with `perform` + `custom` (see CONTROL_MODES.md).
+[[global]]
+control = "strip_select"
+index = 0
+action = "mode"
+target = "instrument"
+
+[[global]]
+control = "strip_select"
+index = 1
+action = "mode"
+target = "mixer"
+
+[[global]]
+control = "strip_select"
+index = 2
+action = "mode"
+target = "sequencer"
+
+[[global]]
+control = "strip_select"
+index = 3
+action = "mode"
+target = "design"
+
+[[global]]
+control = "strip_select"
+index = 4
+action = "mode"
+target = "performance"
+
+[[global]]
+control = "strip_select"
+index = 5
+action = "mode"
+target = "generative"
+
+[[global]]
+control = "perform"
+action = "mode"
+target = "performance"
+
+[[global]]
+control = "custom"
+action = "mode"
+target = "instrument"
+
+# ------------------------------------------------------- 1. instrument
+[[mode]]
+name = "instrument"
+
+[[mode.bind]]
+control = "pad"
+action = "trigger"
+slot = 0
+
+[[mode.bind]]
+control = "fader"
+index = 0
+action = "set"
+target = "instrument.gain"
+min = -36.0
+max = 6.0
+default = 0.0
+
+[[mode.bind]]
+control = "fader"
+index = 1
+action = "set"
+target = "instrument.cutoff"
+min = -4.0
+max = 4.0
+default = 0.0
+
+[[mode.bind]]
+control = "fader"
+index = 2
+action = "set"
+target = "instrument.fenv"
+min = 0.0
+max = 5.0
+
+[[mode.bind]]
+control = "fader"
+index = 3
+action = "set"
+target = "instrument.send.hall"
+min = -60.0
+max = 0.0
+
+[[mode.bind]]
+control = "fader"
+index = 4
+action = "set"
+target = "instrument.send.echo"
+min = -60.0
+max = 0.0
+
+[[mode.bind]]
+control = "encoder"
+index = 0
+action = "nudge"
+target = "instrument.pitch"
+min = -1200.0
+max = 1200.0
+step = 10.0
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+index = 1
+action = "nudge"
+target = "instrument.res"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 2
+action = "nudge"
+target = "instrument.attack"
+min = 0.0
+max = 4.0
+step = 0.005
+
+[[mode.bind]]
+control = "encoder"
+index = 3
+action = "nudge"
+target = "instrument.decay"
+min = 0.0
+max = 4.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 4
+action = "nudge"
+target = "instrument.sustain"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 5
+action = "nudge"
+target = "instrument.release"
+min = 0.0
+max = 6.0
+step = 0.01
+
+# ------------------------------------------------------------ 2. mixer
+# Eight strips, eight of the studio's buses. The names are Filament's.
+[[mode]]
+name = "mixer"
+
+[[mode.bind]]
+control = "fader"
+action = "set"
+target = "bus.{n}.gain"
+min = -60.0
+max = 6.0
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+action = "nudge"
+target = "bus.{n}.pan"
+min = -1.0
+max = 1.0
+step = 0.02
+default = 0.0
+
+[[mode.bind]]
+control = "knob_a"
+action = "set"
+target = "bus.{n}.send.hall"
+min = -60.0
+max = 0.0
+
+[[mode.bind]]
+control = "knob_b"
+action = "set"
+target = "bus.{n}.send.echo"
+min = -60.0
+max = 0.0
+
+[[mode.bind]]
+control = "strip_select"
+action = "invoke"
+target = "bus.{n}.select"
+
+[[mode.bind]]
+control = "strip_solo"
+action = "toggle"
+target = "bus.{n}.solo"
+
+[[mode.bind]]
+control = "strip_shift_b"
+action = "toggle"
+target = "bus.{n}.mute"
+
+# -------------------------------------------------------- 3. sequencer
+[[mode]]
+name = "sequencer"
+
+[[mode.bind]]
+control = "pad"
+action = "trigger"
+slot = 100
+
+[[mode.bind]]
+control = "strip_select"
+action = "invoke"
+target = "pattern.variation.{n}"
+
+[[mode.bind]]
+control = "nav_shifted"
+action = "nudge"
+target = "transport.tempo"
+min = 40.0
+max = 240.0
+step = 1.0
+default = 114.0
+
+# ----------------------------------------------------------- 4. design
+[[mode]]
+name = "design"
+
+[[mode.bind]]
+control = "pad"
+action = "trigger"
+slot = 0
+
+[[mode.bind]]
+control = "encoder"
+index = 0
+action = "nudge"
+target = "patch.cutoff"
+min = 20.0
+max = 18000.0
+step = 20.0
+default = 1000.0
+
+[[mode.bind]]
+control = "encoder"
+index = 1
+action = "nudge"
+target = "patch.res"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 2
+action = "nudge"
+target = "patch.fenv"
+min = -5.0
+max = 5.0
+step = 0.05
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+index = 3
+action = "nudge"
+target = "patch.detune"
+min = 0.0
+max = 50.0
+step = 0.5
+
+[[mode.bind]]
+control = "encoder"
+index = 4
+action = "nudge"
+target = "patch.drive"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 5
+action = "nudge"
+target = "patch.lfo1.rate"
+min = 0.0
+max = 20.0
+step = 0.05
+
+[[mode.bind]]
+control = "encoder"
+index = 6
+action = "nudge"
+target = "patch.lfo1.cutoff"
+min = 0.0
+max = 4.0
+step = 0.02
+
+[[mode.bind]]
+control = "encoder"
+index = 7
+action = "nudge"
+target = "patch.sub"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "fader"
+action = "set"
+target = "macro.{n}"
+min = 0.0
+max = 1.0
+
+# ------------------------------------------------------ 5. performance
+[[mode]]
+name = "performance"
+
+[[mode.bind]]
+control = "pad"
+action = "trigger"
+slot = 200
+
+[[mode.bind]]
+control = "fader"
+action = "set"
+target = "bus.{n}.gain"
+min = -60.0
+max = 6.0
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+action = "nudge"
+target = "macro.{n}"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "strip_shift_b"
+action = "toggle"
+target = "bus.{n}.mute"
+
+# ------------------------------------------------------- 6. generative
+[[mode]]
+name = "generative"
+
+[[mode.bind]]
+control = "pad"
+action = "trigger"
+slot = 300
+
+[[mode.bind]]
+control = "fader"
+index = 0
+action = "set"
+target = "gen.density"
+min = 0.0
+max = 1.0
+default = 0.5
+
+[[mode.bind]]
+control = "fader"
+index = 1
+action = "set"
+target = "gen.tension"
+min = 0.0
+max = 1.0
+
+[[mode.bind]]
+control = "fader"
+index = 2
+action = "set"
+target = "gen.variation"
+min = 0.0
+max = 1.0
+
+[[mode.bind]]
+control = "fader"
+index = 3
+action = "set"
+target = "gen.probability"
+min = 0.0
+max = 1.0
+default = 1.0
+
+[[mode.bind]]
+control = "encoder"
+index = 0
+action = "nudge"
+target = "gen.seed"
+min = 0.0
+max = 9999.0
+step = 1.0

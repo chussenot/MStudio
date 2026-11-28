@@ -1,0 +1,260 @@
+# Reloop Keypad Pro: what its controls send.
+#
+# STATUS: UNVERIFIED. Nothing here was captured from a device. Every line
+# was read from one or both of:
+#   B  Bitwig's controller script (bitwig-extensions @ 35a3bc3, MIT)
+#   R  Remotify's template (controller-templates @ ab48e6b, reloop_keypad_pro.json)
+# and each `source` says which, and what is in doubt. The two agree on
+# every number they both give; that is corroboration, not validation.
+# INVESTIGATION.md (docs/hardware/reloop-keypad-pro/) says how to check
+# each line; set `status = "verified"` only when all of them are.
+#
+# This is the device in "DAW mode". Bitwig's script enters that mode with a
+# SysEx handshake before it expects these messages; whether the device
+# sends the same ones without it is unknown (PROTOCOL.md, U1).
+#
+# Channels are 1 to 16. Bitwig's source counts from 0; R counts from 1.
+# Input only: lights, display and the handshake are in PROTOCOL.md, and
+# deliberately not in any file a program reads.
+
+[device]
+name = "Reloop Keypad Pro"
+status = "unverified"
+port_hint = "Keypad Pro"
+
+# ---------------------------------------------------------------- pads
+[[control]]
+name = "pad"
+encoding = "note"
+channel = 10
+number = 32
+count = 16
+source = "B+R. Velocity and polyphonic aftertouch: B passes A9 (poly pressure, ch 10) to the DAW, so it expects it; unseen. B declares 64 pads, notes 32-95: probably four banks of 16; only the first is here. Physical order of the 16 notes on the 2x8 grid: unknown."
+
+# ------------------------------------------- the eight channel strips
+# One strip per channel, 2 to 9. B has four banks of strips: bank n adds
+# 8*n to these controller numbers (16-23, 24-31, 32-39, 40-47). Only bank
+# 0 is here; how the device changes bank is unknown.
+[[control]]
+name = "encoder"
+encoding = "relative_twos_complement"
+channel = 2
+number = 16
+count = 8
+along = "channel"
+source = "B (relative 2s complement) + R (left 127, right 1). Whether a fast turn sends larger steps: unknown."
+
+[[control]]
+name = "knob_a"
+encoding = "absolute"
+channel = 2
+number = 17
+count = 8
+along = "channel"
+source = "B+R, both call it send 1. Whether this is a second physical row of knobs or the encoder on another layer: unknown (retailers disagree on 8 or 24 rotaries)."
+
+[[control]]
+name = "knob_b"
+encoding = "absolute"
+channel = 2
+number = 18
+count = 8
+along = "channel"
+source = "B+R, send 2. As knob_a."
+
+[[control]]
+name = "strip_select"
+encoding = "button"
+channel = 2
+number = 19
+count = 8
+along = "channel"
+source = "B (track select) + R (calls it Group). 127 down, 0 up."
+
+[[control]]
+name = "strip_solo"
+encoding = "button"
+channel = 2
+number = 20
+count = 8
+along = "channel"
+source = "B+R."
+
+[[control]]
+name = "strip_arm"
+encoding = "button"
+channel = 2
+number = 21
+count = 8
+along = "channel"
+source = "B+R."
+
+[[control]]
+name = "encoder_push"
+encoding = "button"
+channel = 2
+number = 22
+count = 8
+along = "channel"
+source = "B only (pan knob press)."
+
+[[control]]
+name = "fader"
+encoding = "absolute"
+channel = 2
+number = 23
+count = 8
+along = "channel"
+source = "B+R. Seven bits (0-127) as far as either source shows; real resolution and dead zones: unknown."
+
+[[control]]
+name = "strip_shift_a"
+encoding = "button"
+channel = 2
+number = 48
+count = 8
+along = "channel"
+source = "B only (shifted strip button 1)."
+
+[[control]]
+name = "strip_shift_b"
+encoding = "button"
+channel = 2
+number = 49
+count = 8
+along = "channel"
+source = "B (mute) + R (Mute)."
+
+[[control]]
+name = "strip_shift_c"
+encoding = "button"
+channel = 2
+number = 50
+count = 8
+along = "channel"
+source = "B (stop) + R (Stop)."
+
+# -------------------------------------------------------------- master
+[[control]]
+name = "master_fader"
+encoding = "absolute"
+channel = 1
+number = 7
+source = "B+R. Controller 7 on channel 1 is also plain MIDI channel volume."
+
+# ------------------------------------------ navigation and transport
+[[control]]
+name = "nav"
+encoding = "relative_step"
+channel = 2
+number = 100
+up = 1
+down = 127
+source = "B+R agree on the two values, and DISAGREE on which is clockwise: R says 1 is right; B's script treats 127 as +1. R is followed here. Check first (INVESTIGATION.md, C4)."
+
+[[control]]
+name = "nav_shifted"
+encoding = "relative_step"
+channel = 2
+number = 121
+up = 1
+down = 127
+source = "B+R. Same doubt as nav."
+
+[[control]]
+name = "nav_push"
+encoding = "button"
+channel = 2
+number = 126
+source = "B+R."
+
+[[control]]
+name = "shift"
+encoding = "button"
+channel = 2
+number = 120
+source = "B+R."
+
+[[control]]
+name = "play"
+encoding = "button"
+channel = 2
+number = 80
+source = "B+R."
+
+[[control]]
+name = "scene_launch"
+encoding = "button"
+channel = 2
+number = 81
+source = "B+R (shifted play)."
+
+[[control]]
+name = "stop"
+encoding = "button"
+channel = 2
+number = 82
+source = "B+R."
+
+[[control]]
+name = "stop_all"
+encoding = "button"
+channel = 2
+number = 83
+source = "B+R (shifted stop)."
+
+[[control]]
+name = "record"
+encoding = "button"
+channel = 2
+number = 84
+source = "B+R."
+
+[[control]]
+name = "overdub"
+encoding = "button"
+channel = 2
+number = 85
+source = "B+R (shifted record)."
+
+[[control]]
+name = "loop"
+encoding = "button"
+channel = 2
+number = 86
+source = "B+R."
+
+[[control]]
+name = "undo"
+encoding = "button"
+channel = 2
+number = 87
+source = "B+R (shifted loop)."
+
+[[control]]
+name = "metronome"
+encoding = "button"
+channel = 2
+number = 94
+source = "B+R."
+
+[[control]]
+name = "tap"
+encoding = "button"
+channel = 2
+number = 98
+source = "B+R."
+
+[[control]]
+name = "perform"
+encoding = "button"
+channel = 2
+number = 101
+source = "R calls it Perform; B's enum calls it BACK and uses it as a 'perform' hold."
+
+[[control]]
+name = "custom"
+encoding = "button"
+channel = 2
+number = 105
+source = "B (CST1) + R (Clip Launcher)."

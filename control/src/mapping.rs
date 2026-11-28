@@ -1,0 +1,405 @@
+//! What the controls do, as data: a mapping file binds a profile's
+//! controls to semantic commands, per mode.
+//!
+//! The mapper knows nothing about MIDI and nothing about audio. It turns a
+//! [`ControlEvent`] into a [`Command`] the application carries out, and it
+//! owns the one piece of state a mapping needs: the current value of every
+//! parameter an endless encoder or a toggle moves.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+use crate::event::{ControlEvent, ControlId};
+use crate::profile::{Encoding, Profile};
+
+/// A parameter of the application, by its place in [`Mapper::params`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ParamId(pub u16);
+
+/// A named thing to do (`transport.play`), by its place in
+/// [`Mapper::actions`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ActionId(pub u16);
+
+/// What the application is asked to do. `Copy`, with no heap behind it: a
+/// command can cross a bounded queue to an audio thread as it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Command {
+    /// Start slot `slot` (a sample, a note, a pattern: the mode decides).
+    Trigger {
+        slot: u16,
+        velocity: u8,
+    },
+    /// Pressure on a slot that is sounding.
+    Pressure {
+        slot: u16,
+        value: u8,
+    },
+    Release {
+        slot: u16,
+    },
+    /// A parameter's new value, in its own unit.
+    SetParam {
+        param: ParamId,
+        value: f32,
+    },
+    Invoke {
+        action: ActionId,
+    },
+    /// The surface changed mode: the feedback should be redrawn.
+    Mode {
+        mode: u8,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Pads and keys: press, squeeze and release a slot.
+    Trigger,
+    /// A fader or knob with ends: its position is the value.
+    Set,
+    /// An endless encoder: each step moves the value by `step`.
+    Nudge,
+    /// A button: each press flips the value between `min` and `max`.
+    Toggle,
+    /// A button: each press asks for the named action.
+    Invoke,
+    /// A button: each press enters the named mode.
+    Mode,
+}
+
+/// One binding, as the file writes it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bind {
+    /// A control group of the profile.
+    pub control: String,
+    /// One control of the group, from 0; without it, the whole group.
+    pub index: Option<u8>,
+    pub action: Action,
+    /// A parameter, an action or a mode. `{n}` becomes the control's place
+    /// in its group, from 1: `strip.{n}.gain`.
+    #[serde(default)]
+    pub target: String,
+    /// `trigger`: the first control's slot.
+    #[serde(default)]
+    pub slot: u16,
+    #[serde(default)]
+    pub min: f32,
+    #[serde(default = "one")]
+    pub max: f32,
+    /// `nudge`: the value of one encoder step.
+    pub step: Option<f32>,
+    /// Where the value starts; `min` without it.
+    pub default: Option<f32>,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModeFile {
+    name: String,
+    #[serde(default)]
+    bind: Vec<Bind>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    /// The device this mapping is for: must be the profile's name.
+    device: String,
+    start_mode: String,
+    /// Bindings that hold in every mode, unless the mode rebinds the control.
+    #[serde(default)]
+    global: Vec<Bind>,
+    mode: Vec<ModeFile>,
+}
+
+/// A parameter a mapping moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Param {
+    pub name: String,
+    pub min: f32,
+    pub max: f32,
+    pub value: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Bound {
+    Trigger { slot: u16 },
+    Set { param: ParamId },
+    Nudge { param: ParamId, step: f32 },
+    Toggle { param: ParamId },
+    Invoke { action: ActionId },
+    Mode { mode: u8 },
+}
+
+#[derive(Debug)]
+pub enum MappingError {
+    Toml(toml::de::Error),
+    /// A binding that cannot be: the message says which and why.
+    Bind(String),
+}
+
+impl std::fmt::Display for MappingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MappingError::Toml(e) => write!(f, "{e}"),
+            MappingError::Bind(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for MappingError {}
+
+/// A mapping, bound to a profile and ready to run.
+#[derive(Debug, Clone)]
+pub struct Mapper {
+    modes: Vec<String>,
+    mode: u8,
+    params: Vec<Param>,
+    actions: Vec<String>,
+    /// `binds[mode]`, the mode's own over the global ones.
+    binds: Vec<HashMap<ControlId, Bound>>,
+}
+
+impl Mapper {
+    /// Reads a mapping against the profile it is for. Every name is
+    /// resolved here, so a typo is an error at load and never a silent
+    /// control at a concert.
+    pub fn from_toml(text: &str, profile: &Profile) -> Result<Self, MappingError> {
+        let file: File = toml::from_str(text).map_err(MappingError::Toml)?;
+        let err = |why: String| Err(MappingError::Bind(why));
+        if file.device != profile.device.name {
+            return err(format!(
+                "this mapping is for `{}`, the profile is `{}`",
+                file.device, profile.device.name
+            ));
+        }
+        if file.mode.is_empty() || file.mode.len() > 255 {
+            return err("a mapping needs 1 to 255 modes".into());
+        }
+        let modes: Vec<String> = file.mode.iter().map(|m| m.name.clone()).collect();
+        let mode_of = |name: &str| modes.iter().position(|m| m == name);
+        let Some(start) = mode_of(&file.start_mode) else {
+            return err(format!("start_mode `{}` is not a mode", file.start_mode));
+        };
+        let mut params: Vec<Param> = Vec::new();
+        let mut actions: Vec<String> = Vec::new();
+        let mut binds = Vec::new();
+        for (mi, mode) in file.mode.iter().enumerate() {
+            if modes[..mi].contains(&mode.name) {
+                return err(format!("mode `{}` is declared twice", mode.name));
+            }
+            let mut table: HashMap<ControlId, Bound> = HashMap::new();
+            // Global first, then the mode's own, which may replace them;
+            // within one layer a control is bound once.
+            for (layer, list) in [("global", &file.global), (mode.name.as_str(), &mode.bind)] {
+                let mut seen: Vec<ControlId> = Vec::new();
+                for bind in list {
+                    let wher = format!("{layer}: `{}`", bind.control);
+                    let Some(first) = profile.control(&bind.control, 0) else {
+                        return err(format!(
+                            "{wher} is not a control of {}",
+                            profile.device.name
+                        ));
+                    };
+                    let group = profile.group_of(first);
+                    let fits = match bind.action {
+                        Action::Trigger => {
+                            matches!(group.encoding, Encoding::Note | Encoding::Button)
+                        }
+                        Action::Set => group.encoding == Encoding::Absolute,
+                        Action::Nudge => matches!(
+                            group.encoding,
+                            Encoding::RelativeTwosComplement | Encoding::RelativeStep
+                        ),
+                        Action::Toggle | Action::Invoke | Action::Mode => {
+                            matches!(group.encoding, Encoding::Note | Encoding::Button)
+                        }
+                    };
+                    if !fits {
+                        return err(format!(
+                            "{wher} cannot `{:?}`: it is {:?}",
+                            bind.action, group.encoding
+                        ));
+                    }
+                    if bind.action != Action::Trigger && bind.target.is_empty() {
+                        return err(format!("{wher} needs a target"));
+                    }
+                    if bind.min >= bind.max {
+                        return err(format!("{wher}: min must be below max"));
+                    }
+                    let indices = match bind.index {
+                        Some(i) if i >= group.count => {
+                            return err(format!("{wher} has no index {i}"))
+                        }
+                        Some(i) => i..=i,
+                        None => 0..=group.count - 1,
+                    };
+                    for index in indices {
+                        let control = ControlId {
+                            group: first.group,
+                            index,
+                        };
+                        if seen.contains(&control) {
+                            return err(format!("{wher} index {index} is bound twice"));
+                        }
+                        seen.push(control);
+                        let target = bind
+                            .target
+                            .replace("{n}", &(u16::from(index) + 1).to_string());
+                        let param = |params: &mut Vec<Param>| -> Result<ParamId, MappingError> {
+                            let value = bind.default.unwrap_or(bind.min).clamp(bind.min, bind.max);
+                            if let Some(at) = params.iter().position(|p| p.name == target) {
+                                if params[at].min != bind.min || params[at].max != bind.max {
+                                    return Err(MappingError::Bind(format!(
+                                        "{wher}: `{target}` is bound elsewhere with another range"
+                                    )));
+                                }
+                                return Ok(ParamId(at as u16));
+                            }
+                            params.push(Param {
+                                name: target.clone(),
+                                min: bind.min,
+                                max: bind.max,
+                                value,
+                            });
+                            Ok(ParamId((params.len() - 1) as u16))
+                        };
+                        let bound = match bind.action {
+                            Action::Trigger => Bound::Trigger {
+                                slot: bind.slot + u16::from(index),
+                            },
+                            Action::Set => Bound::Set {
+                                param: param(&mut params)?,
+                            },
+                            Action::Nudge => {
+                                let step = bind.step.unwrap_or((bind.max - bind.min) / 127.0);
+                                Bound::Nudge {
+                                    param: param(&mut params)?,
+                                    step,
+                                }
+                            }
+                            Action::Toggle => Bound::Toggle {
+                                param: param(&mut params)?,
+                            },
+                            Action::Invoke => {
+                                let at = actions.iter().position(|a| *a == target).unwrap_or_else(
+                                    || {
+                                        actions.push(target.clone());
+                                        actions.len() - 1
+                                    },
+                                );
+                                Bound::Invoke {
+                                    action: ActionId(at as u16),
+                                }
+                            }
+                            Action::Mode => match mode_of(&target) {
+                                Some(to) => Bound::Mode { mode: to as u8 },
+                                None => return err(format!("{wher}: `{target}` is not a mode")),
+                            },
+                        };
+                        table.insert(control, bound);
+                    }
+                }
+            }
+            binds.push(table);
+        }
+        Ok(Mapper {
+            modes,
+            mode: start as u8,
+            params,
+            actions,
+            binds,
+        })
+    }
+
+    /// The command an event is in the current mode, or `None` for a
+    /// control this mode leaves alone. No allocation.
+    pub fn handle(&mut self, event: &ControlEvent) -> Option<Command> {
+        let bound = *self.binds[usize::from(self.mode)].get(&event.control())?;
+        match (bound, *event) {
+            (Bound::Trigger { slot }, ControlEvent::Pressed { velocity, .. }) => {
+                Some(Command::Trigger { slot, velocity })
+            }
+            (Bound::Trigger { slot }, ControlEvent::Pressure { value, .. }) => {
+                Some(Command::Pressure { slot, value })
+            }
+            (Bound::Trigger { slot }, ControlEvent::Released { .. }) => {
+                Some(Command::Release { slot })
+            }
+            (Bound::Set { param }, ControlEvent::Absolute { value, .. }) => {
+                let p = &mut self.params[usize::from(param.0)];
+                p.value = p.min + (p.max - p.min) * f32::from(value.min(127)) / 127.0;
+                Some(Command::SetParam {
+                    param,
+                    value: p.value,
+                })
+            }
+            (Bound::Nudge { param, step }, ControlEvent::Relative { delta, .. }) => {
+                let p = &mut self.params[usize::from(param.0)];
+                let next = (p.value + step * f32::from(delta)).clamp(p.min, p.max);
+                // At an end stop, turning further says nothing.
+                (next != p.value).then(|| {
+                    p.value = next;
+                    Command::SetParam { param, value: next }
+                })
+            }
+            (Bound::Toggle { param }, ControlEvent::Pressed { .. }) => {
+                let p = &mut self.params[usize::from(param.0)];
+                p.value = if p.value == p.max { p.min } else { p.max };
+                Some(Command::SetParam {
+                    param,
+                    value: p.value,
+                })
+            }
+            (Bound::Invoke { action }, ControlEvent::Pressed { .. }) => {
+                Some(Command::Invoke { action })
+            }
+            (Bound::Mode { mode }, ControlEvent::Pressed { .. }) => {
+                (mode != self.mode).then(|| {
+                    self.mode = mode;
+                    Command::Mode { mode }
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn mode(&self) -> u8 {
+        self.mode
+    }
+
+    pub fn modes(&self) -> &[String] {
+        &self.modes
+    }
+
+    pub fn params(&self) -> &[Param] {
+        &self.params
+    }
+
+    pub fn actions(&self) -> &[String] {
+        &self.actions
+    }
+
+    pub fn param(&self, name: &str) -> Option<ParamId> {
+        self.params
+            .iter()
+            .position(|p| p.name == name)
+            .map(|at| ParamId(at as u16))
+    }
+
+    /// The application's word on a parameter (a preset was loaded, the
+    /// engine clamped it): the next encoder step starts from here.
+    pub fn sync_param(&mut self, param: ParamId, value: f32) {
+        if let Some(p) = self.params.get_mut(usize::from(param.0)) {
+            p.value = value.clamp(p.min, p.max);
+        }
+    }
+}
