@@ -1,0 +1,14 @@
+[package]
+name = "mstudio-control"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Hardware control surfaces for MStudio: device profiles, control events, mappings and feedback, with no audio and no device I/O of its own"
+publish = false
+
+# Two dependencies, both for reading the data files that describe a device
+# and a mapping. No MIDI transport yet: see docs/hardware/reloop-keypad-pro/
+# REFERENCES.md for why midir waits for the hardware.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
