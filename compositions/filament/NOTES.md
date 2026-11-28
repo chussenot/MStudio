@@ -33,21 +33,25 @@ Harmony, one chord per bar:
 | Motif | `lead_warm`: ladder-filtered saw, delayed vibrato | synth, `palette.inc` |
 | Counter-melody, octave doubling | `lead_bright`: mono saw with glide | synth |
 | Sequenced bass | `seq_bass`: saw and sub through the ladder filter, cutoff automated | synth |
-| Melodic bass | `disco_bass`: mono pulse with a short glide | synth |
+| Melodic bass | `band_bass`: mono pulse with a short glide | Sonomorph library, `band.inc` |
 | Sequencer / arpeggio | `pluck`, `glass` | synth |
-| Drums | `kick` + `kick_top`, `snare_body` + `snare_noise`, `clap`, `hat_closed`, `hat_open`, `shaker`, `blip` | synth |
-| Chords | `pad_warm`; `keys_body` + `keys_tine` ("piano"); `clav`; `stab` | synth |
+| Drums | `kit_kick` + `kit_kick_top`, `kit_snare` + `kit_snare_wires`, `kit_clap`, `kit_hat`, `kit_hat_open`, `kit_shaker`, `kit_tom` | library, `drumkit.inc` |
+| Chords | `pad_warm` (synth, `palette.inc`); `band_piano` + `band_piano_tine`; `band_clav`; `band_stab` | library, `band.inc` |
 | Strings | sustain, spiccato, tremolo, pizzicato: violins, violas, celli, basses | Sonomorph library (VSCO 2 CE) |
 | Brass | horns, trumpets, trombones, tuba, sustained and staccato | library |
 | Orchestral percussion | timpani and rolls, cymbal, cymbal crescendos, bass drum, gong | library |
 | Atmosphere | `drone`, `air` (filtered-noise risers) | synth |
 
-22 synth instruments and the library's 24: 46 of the engine's 48.
+The drum machine, the melodic bass and the keyboards were written for this
+piece and then moved into Sonomorph's library (sonomorph#4), where other
+projects can use them; the piece now plays the library's copies.
+`palette.inc` keeps the eight voices that are only Filament's. In all: 46
+of the engine's 48 instruments.
 
-Mix: five buses of the piece's own (`drums`, `bass`, `keys`, `synths`,
-`leads`) beside the library's `orchestra` and `percussion`. The pads and
+Mix: the library's `drums`, `bass` and `keys` buses, and two of the piece's
+own (`synths`, `leads`), beside `orchestra` and `percussion`. The pads and
 sequences are compressed with the kick as key, so they breathe with the
-pulse. Snare and claps go to a short plate, leads to the tempo-synced
+pulse. Snare and claps go to the desk's room, leads to the tempo-synced
 echo and the hall. The master fader is automated per section ahead of the
 library's glue compressor and −1 dBFS limiter.
 
@@ -74,12 +78,12 @@ approach tones.
 
 What the engine and library could not do, and what was done instead:
 
-1. **No patterns, sections or repeats in `.score`.** `compose.py` supplies
-   them and emits plain notes. The smallest engine-side fix would be an
-   `at <beat>` offset on `include`, which would let a pattern file be
-   placed many times.
-2. **No sampled drum kit.** The library's kit is orchestral (bass drum,
-   cymbals, gong, anvil). Kick, snare, clap, hats and shaker are
+1. **No sections or repeats in `.score`.** `compose.py` supplies them and
+   emits plain notes. Since sonomorph#4 an `include` can place and
+   transpose a pattern file (`at=`, `transpose=`); this piece does not use
+   it, because its parts vary bar by bar with the harmony.
+2. **No sampled drum kit.** The library's sampled kit is orchestral (bass
+   drum, cymbals, gong, anvil). Kick, snare, clap, hats and shaker are
    synthesized from sine, triangle and filtered noise. They read as a
    drum machine, not as acoustic drums.
 3. **No piano, no electric bass, no clavinet.** "Piano" is a struck
@@ -95,11 +99,12 @@ What the engine and library could not do, and what was done instead:
    phase on each note, so slow filter movement is written as ramps.
 7. **The echo's time is fixed from the first tempo**, so the coda's
    ritardando does not slow it. Inaudible at that level, but real.
-8. **Limits reached:** 46 of 48 instruments, all 8 buses, all 6 aux
-   returns.
+8. **Limits reached:** 46 of 48 instruments and all 8 buses; 5 of the 6
+   aux returns.
 
 This render was mixed by measurement (levels, crest factor, spectrum,
 stem balance), not by ear: nobody has listened to it yet. Balance and tone
 choices that only a listener can judge (kick weight, how bright the
 climax is, the level of the synthesized snare) are the first things to
-revisit; each is one number in `palette.inc`.
+revisit; each is one number in `palette.inc` or, for the library's voices, a gain
+ramp in `compose.py`.

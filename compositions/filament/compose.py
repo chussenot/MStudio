@@ -340,40 +340,40 @@ KICK_NOTE = P("A1")
 
 def kick(bar, at=(0, 4, 8, 12), vel=118, top=True):
     for st in at:
-        S.note(bar * 4 + st * 0.25, 0.4, "kick", KICK_NOTE, vel)
+        S.note(bar * 4 + st * 0.25, 0.4, "kit_kick", KICK_NOTE, vel)
         if top:
-            S.note(bar * 4 + st * 0.25, 0.1, "kick_top", P("A3"), vel - 10)
+            S.note(bar * 4 + st * 0.25, 0.1, "kit_kick_top", P("A3"), vel - 10)
 
 
 def snare(bar, at=(4, 12), vel=108, body=True):
     for st in at:
         b = bar * 4 + st * 0.25
-        S.note(b, 0.3, "snare_noise", 60, S.hum(vel, 3))
+        S.note(b, 0.3, "kit_snare_wires", 60, S.hum(vel, 3))
         if body:
-            S.note(b, 0.25, "snare_body", P("G3"), S.hum(vel - 6, 3))
+            S.note(b, 0.25, "kit_snare", P("G3"), S.hum(vel - 6, 3))
 
 
 def clap(bar, at=(4, 12), vel=100):
     for st in at:
         b = bar * 4 + st * 0.25
         for k, dv in ((-0.055, -34), (-0.03, -22), (0, 0)):   # three hands, then the clap
-            S.note(b + k, 0.2, "clap", 60, vel + dv)
+            S.note(b + k, 0.2, "kit_clap", 60, vel + dv)
 
 
 def hats(bar, vel=84, sixteenths=True, open_off=True, first=0, last=16):
     for st in range(first, last):
         off = st % 4 == 2
         if off and open_off:
-            S.note(bar * 4 + st * 0.25, 0.22, "hat_open", 60, S.hum(vel - 6, 4))
+            S.note(bar * 4 + st * 0.25, 0.22, "kit_hat_open", 60, S.hum(vel - 6, 4))
         elif st % 2 == 0:
-            S.note(bar * 4 + st * 0.25, 0.1, "hat_closed", 60, S.hum(vel + (4 if off else -8), 4))
+            S.note(bar * 4 + st * 0.25, 0.1, "kit_hat", 60, S.hum(vel + (4 if off else -8), 4))
         elif sixteenths:
-            S.note(bar * 4 + st * 0.25, 0.1, "hat_closed", 60, S.hum(vel - 34, 5))
+            S.note(bar * 4 + st * 0.25, 0.1, "kit_hat", 60, S.hum(vel - 34, 5))
 
 
 def shaker(bar, vel=70):
     for st in range(16):
-        S.note(bar * 4 + st * 0.25, 0.1, "shaker", 60, S.hum(vel + (10 if st % 4 == 2 else 0) - (14 if st % 2 else 0), 5))
+        S.note(bar * 4 + st * 0.25, 0.1, "kit_shaker", 60, S.hum(vel + (10 if st % 4 == 2 else 0) - (14 if st % 2 else 0), 5))
 
 
 def roll(bar, first, last, v0, v1, div=1.0, body=True):
@@ -382,15 +382,15 @@ def roll(bar, first, last, v0, v1, div=1.0, body=True):
     for k in range(n):
         v = v0 + (v1 - v0) * k / max(1, n - 1)
         b = bar * 4 + (first + k * div) * 0.25
-        S.note(b, 0.1, "snare_noise", 60, v)
+        S.note(b, 0.1, "kit_snare_wires", 60, v)
         if body and k % 2 == 0:
-            S.note(b, 0.1, "snare_body", P("G3"), v - 10)
+            S.note(b, 0.1, "kit_snare", P("G3"), v - 10)
 
 
 def toms(bar, pattern, vel=104):
     """A blip fill: (step, pitch)."""
     for st, p in pattern:
-        S.note(bar * 4 + st * 0.25, 0.3, "blip", P(p) if isinstance(p, str) else p, S.hum(vel, 4))
+        S.note(bar * 4 + st * 0.25, 0.3, "kit_tom", P(p) if isinstance(p, str) else p, S.hum(vel, 4))
 
 
 def crash(bar, vel=100, big=False):
@@ -493,7 +493,7 @@ def disco_bass(bar, kind, level=1.0):
     for st, ln, p, vel in pats[kind]:
         # A touch of overlap lets the mono voice glide into walked notes.
         slide = 0.04 if kind in ("d", "c") and ln == 1 else -0.06
-        S.note(bar * 4 + st * 0.25, ln * 0.25 + slide, "disco_bass", p, S.hum(vel * level, 3))
+        S.note(bar * 4 + st * 0.25, ln * 0.25 + slide, "band_bass", p, S.hum(vel * level, 3))
 
 
 # ============================================================ chord parts
@@ -526,22 +526,22 @@ def clav(bar, voicer, kind, vel=96):
     v = voicer(ch(bar))
     for st, dv in CLAV[kind].items():
         if dv < -20:
-            S.note(bar * 4 + st * 0.25, 0.09, "clav", v[-1], S.hum(vel + dv, 4))
+            S.note(bar * 4 + st * 0.25, 0.09, "band_clav", v[-1], S.hum(vel + dv, 4))
         else:
-            chord(bar, st, 1, "clav", v, vel + dv, gate=0.55)
+            chord(bar, st, 1, "band_clav", v, vel + dv, gate=0.55)
 
 
 def stab(bar, st, ln, voicer_notes, vel=100):
-    chord(bar, st, ln, "stab", voicer_notes, vel, gate=0.85)
+    chord(bar, st, ln, "band_stab", voicer_notes, vel, gate=0.85)
 
 
 def keys(bar, st, ln, pitches, vel=92, strum=0.0):
     """The 'piano': a struck body, and a tine an octave up on the top notes."""
     for i, p in enumerate(pitches):
         b = bar * 4 + st * 0.25 + i * strum
-        S.note(b, ln * 0.25, "keys_body", p, S.hum(vel, 3))
+        S.note(b, ln * 0.25, "band_piano", p, S.hum(vel, 3))
         if i >= len(pitches) - 2:
-            S.note(b, ln * 0.25, "keys_tine", p + 12, S.hum(vel - 6, 3))
+            S.note(b, ln * 0.25, "band_piano_tine", p + 12, S.hum(vel - 6, 3))
 
 
 ARP_ACCENT = {0: 14, 3: 10, 6: 12, 8: 6, 11: 8, 14: 10}      # the motif's 3+3+2, twice
@@ -691,7 +691,7 @@ def movement_1():
     for bar in range(28, 36):
         for st in range(0, 8 if bar == 35 else 16):
             if st % 2 == 0 or bar >= 32:
-                S.note(bar * 4 + st * 0.25, 0.1, "hat_closed", 60, S.hum(34 + 6 * (bar - 28) + (10 if st % 4 == 2 else 0), 3))
+                S.note(bar * 4 + st * 0.25, 0.1, "kit_hat", 60, S.hum(34 + 6 * (bar - 28) + (10 if st % 4 == 2 else 0), 3))
     # The head of the motif, climbing, over ii-V; a riser; then two beats of silence.
     steps(32, [(0, 3, "Bb4"), (3, 3, "D5"), (6, 2, "G5"), (8, 8, "F5")], "lead_warm", 98)
     steps(33, [(0, 3, "Bb4"), (3, 3, "D5"), (6, 2, "A5"), (8, 8, "G5")], "lead_warm", 102)
@@ -718,7 +718,7 @@ def movement_2():
         if bar < 52:
             hats(bar, vel=66, sixteenths=False, open_off=False)
             for st in (2, 6, 10, 14):
-                S.note(bar * 4 + st * 0.25, 0.1, "hat_closed", 60, S.hum(74, 4))
+                S.note(bar * 4 + st * 0.25, 0.1, "kit_hat", 60, S.hum(74, 4))
         else:
             hats(bar, vel=72 if bar < 60 else 78, sixteenths=True, open_off=bar >= 60)
         if bar >= 52:
@@ -737,7 +737,7 @@ def movement_2():
         if bar >= 60 and bar % 4 == 3:
             pat = pat + [(12, 2), (13, 1)]
         for st, i in pat:
-            S.note(bar * 4 + st * 0.25, 0.25, "blip", t[i % len(t)], S.hum(86, 6))
+            S.note(bar * 4 + st * 0.25, 0.25, "kit_tom", t[i % len(t)], S.hum(86, 6))
 
     # The motif, machined: stuttered sixteenths on the sequencer voice.
     steps(40, stutter(MOTIF_A), "pluck", 92, gate=0.6)
@@ -897,8 +897,8 @@ def movement_3():
     for p in ("A3", "D4", "E4", "G4"):
         S.note(126 * 4, 8, "pad_warm", P(p), 80)
     for p in ("A4", "C#5", "E5", "G5"):
-        S.note(126 * 4, 1.5, "stab", P(p), 108)
-    S.note(126 * 4, 3.5, "disco_bass", P("A1"), 110)
+        S.note(126 * 4, 1.5, "band_stab", P(p), 108)
+    S.note(126 * 4, 3.5, "band_bass", P("A1"), 110)
     kick(126, at=(0,), vel=124)
     crash(126, 96)
     S.note(126 * 4, 3.2, "timpani_roll", P("A2"), 70)
@@ -1097,10 +1097,10 @@ def movement_4():
                             ("brass_trombones_stac", ("D3", "A3"), 118), ("brass_low_stac", ("D2",), 118),
                             ("strings_high_spic", ("F#5", "C6"), 120), ("strings_mid_spic", ("A4", "D5"), 118),
                             ("strings_low_spic", ("D3", "A3"), 118), ("strings_bass_spic", ("D2",), 120),
-                            ("stab", ("D4", "F#4", "A4", "C5"), 112)):
+                            ("band_stab", ("D4", "F#4", "A4", "C5"), 112)):
             for p in ps:
                 S.note(b, ln * 0.25 * 0.7, inst, P(p), v)
-        S.note(b, 0.3, "disco_bass", P("D2"), 120)
+        S.note(b, 0.3, "band_bass", P("D2"), 120)
         kick(191, at=(st,), vel=126)
         snare(191, at=(st,), vel=120)
         timp(191, st=st, vel=122, pc=2)
@@ -1230,7 +1230,7 @@ def movement_5():
             disco_bass(bar, "pedal" if n < 4 else "long", level=0.95)
         else:
             kick(bar, at=(0, 8) if n < 14 else (0,), vel=104 - 3 * (n - 8), top=False)
-            S.note(bar * 4, 4.1, "disco_bass", P("G1"), 96 - 2 * (n - 8))
+            S.note(bar * 4, 4.1, "band_bass", P("G1"), 96 - 2 * (n - 8))
         # The pulse the piece began with: one note that fits every chord.
         if n >= 4:
             for st in range(0, 16, 1 if n < 12 else 2):
@@ -1251,14 +1251,14 @@ def movement_5():
 
     # --- 240: coda. The motif once more, and for the first time it closes:
     #     the phrase that always stopped on the ninth walks up to the tonic.
-    S.note(240 * 4, 0.4, "kick", KICK_NOTE, 84)
+    S.note(240 * 4, 0.4, "kit_kick", KICK_NOTE, 84)
     for bar in (240, 242):
         pad(bar, pv, vel=62, length=8.0)
         v = ov(ch(bar))
         sustain(bar, "strings_mid", v[0], 62, 8.0)
         sustain(bar, "strings_high", v[2], 64, 8.0)
         sustain(bar, "strings_low", P("G3"), 62, 8.0)
-        S.note(bar * 4, 8.1, "disco_bass", P("G1"), 80)
+        S.note(bar * 4, 8.1, "band_bass", P("G1"), 80)
     steps(240, MOTIF_A, "lead_warm", 92, tr=T)
     steps(242, MOTIF_RESOLVED, "lead_warm", 96, tr=T)
     steps(243, [(8, 8, "G5")], "strings_high_trem", 60, tr=0)
@@ -1267,9 +1267,9 @@ def movement_5():
                         ("strings_high", ("A4", "D5"), 72), ("brass_horns", ("G3", "D4"), 60), ("pad_warm", ("G3", "B3", "D4", "A4"), 66)):
         for p in ps:
             S.note(244 * 4 - (0.1 if inst.startswith("strings") else 0), 13.5, inst, P(p), v)
-    S.note(244 * 4, 0.4, "kick", KICK_NOTE, 80)
+    S.note(244 * 4, 0.4, "kit_kick", KICK_NOTE, 80)
     timp(244, vel=84, pc=7)
-    S.note(244 * 4, 14, "disco_bass", P("G1"), 84)
+    S.note(244 * 4, 14, "band_bass", P("G1"), 84)
     keys(244, 0, 16, [P("G3"), P("D4"), P("A4"), P("B4"), P("D5"), P("G5")], vel=80, strum=0.5)
     steps(245, [(8, 3, "B5"), (11, 3, "D6"), (14, 2, "G6")], "glass", 66)   # the head of the motif, as an echo
     steps(246, [(8, 8, "A6")], "glass", 50)
@@ -1281,15 +1281,15 @@ def movement_5():
     S.note(b, 1.0, "strings_low_pizz", P("D3"), 84)
     S.note(b, 1.0, "strings_high_pizz", P("G4"), 80)
     S.note(b, 1.0, "strings_high_pizz", P("B4"), 74)
-    S.note(b, 2.0, "keys_body", P("G2"), 84)
+    S.note(b, 2.0, "band_piano", P("G2"), 84)
     S.note(b, 2.0, "glass", P("G5"), 60)
 
 
 # ================================================================= output
 STEMS = {
-    "drums": ["kick", "kick_top", "snare_body", "snare_noise", "clap", "hat_closed", "hat_open", "shaker", "blip"],
-    "bass": ["seq_bass", "disco_bass"],
-    "keys": ["keys_body", "keys_tine", "clav", "stab"],
+    "drums": ["kit_kick", "kit_kick_top", "kit_snare", "kit_snare_wires", "kit_clap", "kit_hat", "kit_hat_open", "kit_shaker", "kit_tom"],
+    "bass": ["seq_bass", "band_bass"],
+    "keys": ["band_piano", "band_piano_tine", "band_clav", "band_stab"],
     "synths": ["pad_warm", "pluck", "glass", "drone", "air"],
     "leads": ["lead_warm", "lead_bright"],
     "strings": ["strings_"],
@@ -1338,6 +1338,8 @@ def write(path, solo=None):
     out += [
         "include @library/instruments/desk.inc",
         "include @library/instruments/orchestra.inc",
+        "include @library/instruments/drumkit.inc",
+        "include @library/instruments/band.inc",
         "include palette.inc",
         "# The piece is loud and dense at its climax: the desk's limiter is kept,",
         "# with a little headroom taken back at the master.",
