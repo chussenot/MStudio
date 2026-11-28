@@ -8,7 +8,7 @@
 # once into .cache/ (needs git, cargo and a C compiler).
 
 SONOMORPH_REPO ?= https://github.com/chussenot/sonomorph
-SONOMORPH_REV  ?= e83e36254c5124da25e35c2e6c6c79734fb07083
+SONOMORPH_REV  ?= 4406271e35cf11d2c1670f6a72948e7bb6757f14
 ENGINE  := .cache/sonomorph
 RENDER  := $(ENGINE)/target/release/sonomorph-render
 
@@ -18,9 +18,11 @@ SOURCES := $(PIECE)/compose.py $(PIECE)/palette.inc
 
 all: renders/filament.qoa renders/filament.mp3
 
-$(RENDER):
+# Rebuilt when the pin above changes.
+$(RENDER): Makefile
 	mkdir -p .cache
 	test -d $(ENGINE) || GIT_LFS_SKIP_SMUDGE=1 git clone $(SONOMORPH_REPO) $(ENGINE)
+	git -C $(ENGINE) cat-file -e $(SONOMORPH_REV) 2>/dev/null || git -C $(ENGINE) fetch --quiet origin
 	git -C $(ENGINE) checkout --quiet $(SONOMORPH_REV)
 	cd $(ENGINE) && cargo build --release --features render,render-advanced --bin sonomorph-render
 

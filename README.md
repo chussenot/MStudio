@@ -13,7 +13,7 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 | Path | What |
 |---|---|
 | `compositions/<piece>/compose.py` | The composition source: harmony, motifs, patterns, arrangement. Writes the score. |
-| `compositions/<piece>/palette.inc` | The piece's own instruments, in the studio's `inst` / `bus` / `aux` syntax. |
+| `compositions/<piece>/palette.inc` | The instruments that are only this piece's, in the studio's `inst` / `bus` syntax. The rest come from Sonomorph's library. |
 | `compositions/<piece>/<piece>.score` | The generated native score. Committed, so a render needs no Python. |
 | `compositions/<piece>/NOTES.md` | Structure, instrumentation, and what the engine could not do. |
 | `renders/` | QOA (the engine's music format) and an MP3 for listening. |
