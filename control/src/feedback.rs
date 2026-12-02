@@ -28,6 +28,9 @@ pub enum Meaning {
     Design,
     /// White: the control in focus.
     Focus,
+    /// A colour that means nothing by itself, to tell like things apart
+    /// (the drums of a kit): the device's n-th, going round its palette.
+    Tint(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

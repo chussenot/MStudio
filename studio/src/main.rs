@@ -55,18 +55,6 @@ const KIT: [(&str, f32); 8] = [
     ("kit_tom", 48.0),
 ];
 
-/// A pad with a drum behind it, and the same pad while it is held.
-const PAD_IDLE: Light = Light {
-    meaning: Meaning::Selected,
-    motion: Motion::Steady,
-    bright: false,
-};
-const PAD_HELD: Light = Light {
-    meaning: Meaning::Playing,
-    motion: Motion::Steady,
-    bright: true,
-};
-
 /// Whole channel messages out of a raw MIDI byte stream, which may use
 /// running status and carry real-time bytes anywhere.
 #[derive(Default)]
@@ -331,8 +319,14 @@ fn main() -> ExitCode {
     let mut surface = Surface::default();
     let mut differ = Differ::new();
     if !kit.is_empty() {
+        // A colour a drum, dim; the pad brightens while it is held.
         for id in (0..16).filter_map(|index| profile.control("pad", index)) {
-            surface.lights.insert(id, PAD_IDLE);
+            let light = Light {
+                meaning: Meaning::Tint((usize::from(id.index) % kit.len()) as u8),
+                motion: Motion::Steady,
+                bright: false,
+            };
+            surface.lights.insert(id, light);
         }
     }
     if let Ok(out) = &mut lights {
@@ -385,8 +379,8 @@ fn main() -> ExitCode {
                 );
                 if let Some(light) = surface.lights.get_mut(&id) {
                     match control {
-                        ControlEvent::Pressed { .. } => *light = PAD_HELD,
-                        ControlEvent::Released { .. } => *light = PAD_IDLE,
+                        ControlEvent::Pressed { .. } => light.bright = true,
+                        ControlEvent::Released { .. } => light.bright = false,
                         _ => {}
                     }
                     show(&surface);
