@@ -53,7 +53,15 @@ fn the_profile_is_what_both_references_give() {
             velocity: 127
         })
     );
-    assert_eq!(decode([0x99, 48, 127]), None);
+    // Banks: the same controls on other numbers. The device was seen on
+    // pad notes 48 and 64-73, and reporting its faders on controller 39.
+    let pressed = |bytes| decode(bytes).map(|event| event.control());
+    assert_eq!(pressed([0x99, 48, 127]), p.control("pad", 0));
+    assert_eq!(pressed([0x99, 95, 127]), p.control("pad", 15));
+    assert_eq!(decode([0x99, 96, 127]), None);
+    assert_eq!(pressed([0xB1, 39, 64]), p.control("fader", 0));
+    assert_eq!(pressed([0xB8, 34, 64]), p.control("knob_b", 7));
+    assert_eq!(pressed([0xB1, 59, 127]), p.control("strip_shift_c", 0));
     // Strips: channel 2 is strip 1, channel 9 strip 8; fader is controller 23.
     assert_eq!(
         decode([0xB1, 23, 64]),

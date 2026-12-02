@@ -68,6 +68,14 @@ pub struct Group {
     pub count: u8,
     #[serde(default)]
     pub along: Along,
+    /// How many banks the device has for this group: the same physical
+    /// controls, sending other numbers after a bank button. Every bank
+    /// decodes to the same control, so a mapping holds in all of them.
+    #[serde(default = "one")]
+    pub banks: u8,
+    /// What a bank adds to the number; needed when `banks` is above 1.
+    #[serde(default)]
+    pub bank_step: u8,
     /// `relative_step` only: the two values.
     pub up: Option<u8>,
     pub down: Option<u8>,
@@ -164,12 +172,15 @@ impl Profile {
             } else {
                 Kind::Controller
             };
-            for index in 0..g.count {
+            if g.banks == 0 || (g.banks > 1 && g.bank_step == 0) {
+                return Err(bad(g, "`banks` above 1 needs a `bank_step`, and 0 is none"));
+            }
+            for (bank, index) in (0..g.banks).flat_map(|bank| (0..g.count).map(move |i| (bank, i)))
+            {
+                let first = u16::from(g.number) + u16::from(bank) * u16::from(g.bank_step);
                 let (channel, number) = match g.along {
-                    Along::Number => (u16::from(g.channel), u16::from(g.number) + u16::from(index)),
-                    Along::Channel => {
-                        (u16::from(g.channel) + u16::from(index), u16::from(g.number))
-                    }
+                    Along::Number => (u16::from(g.channel), first + u16::from(index)),
+                    Along::Channel => (u16::from(g.channel) + u16::from(index), first),
                 };
                 if !(1..=16).contains(&channel) || number > 127 {
                     return Err(bad(g, "runs past channel 16 or number 127"));

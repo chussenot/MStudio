@@ -1,0 +1,1511 @@
+{
+ "device": "Reloop Keypad Pro",
+ "port": "/dev/snd/midiC2D0",
+ "when": "2026-12-02T20:38:37.752Z",
+ "steps": [
+  {
+   "id": "encoder:0",
+   "label": "Strip 1: big top knob",
+   "expected": "cc ch2 #16",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #24",
+     "count": 87,
+     "min": 1,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "encoder_push:0",
+   "label": "Strip 1: big top knob, pushed down",
+   "expected": "cc ch2 #22",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #24",
+     "count": 68,
+     "min": 1,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "knob_a:0",
+   "label": "Strip 1: lower-left knob",
+   "expected": "cc ch2 #17",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #25",
+     "count": 276,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "knob_b:0",
+   "label": "Strip 1: lower-right knob",
+   "expected": "cc ch2 #18",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #26",
+     "count": 103,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "strip_select:0",
+   "label": "Strip 1: white button 1",
+   "expected": "cc ch2 #19",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #27",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "strip_solo:0",
+   "label": "Strip 1: blue SOLO button",
+   "expected": "cc ch2 #20",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #28",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "strip_arm:0",
+   "label": "Strip 1: red button",
+   "expected": "cc ch2 #21",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #29",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "strip_shift_a:0",
+   "label": "Strip 1: SHIFT + white button 1",
+   "expected": "cc ch2 #48",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #27",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "strip_shift_b:0",
+   "label": "Strip 1: SHIFT + blue SOLO button",
+   "expected": "cc ch2 #49",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #28",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "strip_shift_c:0",
+   "label": "Strip 1: SHIFT + red button",
+   "expected": "cc ch2 #50",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #29",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "fader:0",
+   "label": "Strip 1: fader",
+   "expected": "cc ch2 #23",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #31",
+     "count": 150,
+     "min": 0,
+     "max": 127
+    },
+    {
+     "sig": "note ch10 #48",
+     "count": 4,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "master_fader:0",
+   "label": "Master volume fader",
+   "expected": "cc ch1 #7",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch1 #7",
+     "count": 137,
+     "min": 0,
+     "max": 117
+    }
+   ]
+  },
+  {
+   "id": "play:0",
+   "label": "Play",
+   "expected": "cc ch2 #80",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #80",
+     "count": 4,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "stop:0",
+   "label": "Stop",
+   "expected": "cc ch2 #82",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #82",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "record:0",
+   "label": "Record",
+   "expected": "cc ch2 #84",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #84",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "loop:0",
+   "label": "Loop",
+   "expected": "cc ch2 #86",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #86",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:zoom_out",
+   "label": "Zoom out (magnifier, left)",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #88",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:zoom_in",
+   "label": "Zoom in (magnifier, right)",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #90",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:automate",
+   "label": "Automate",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #92",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "metronome:0",
+   "label": "Metronome",
+   "expected": "cc ch2 #94",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #94",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:view",
+   "label": "Scene / View",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #124",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "tap:0",
+   "label": "Tap",
+   "expected": "cc ch2 #98",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #98",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "scene_launch:0",
+   "label": "SHIFT + Play",
+   "expected": "cc ch2 #81",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #81",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "stop_all:0",
+   "label": "SHIFT + Stop",
+   "expected": "cc ch2 #83",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #82",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "overdub:0",
+   "label": "SHIFT + Record",
+   "expected": "cc ch2 #85",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #84",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "undo:0",
+   "label": "SHIFT + Loop",
+   "expected": "cc ch2 #87",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #87",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    },
+    {
+     "sig": "cc ch4 #39",
+     "count": 1,
+     "min": 88,
+     "max": 88
+    }
+   ]
+  },
+  {
+   "id": "shift:0",
+   "label": "SHIFT",
+   "expected": "cc ch2 #120",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #120",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "nav:0",
+   "label": "Navigation knob (next to the screen)",
+   "expected": "cc ch2 #100",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #100",
+     "count": 14,
+     "min": 1,
+     "max": 127
+    },
+    {
+     "sig": "cc ch4 #39",
+     "count": 1,
+     "min": 87,
+     "max": 87
+    }
+   ]
+  },
+  {
+   "id": "nav_push:0",
+   "label": "Navigation knob, pushed down",
+   "expected": "cc ch2 #126",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch2 #100",
+     "count": 20,
+     "min": 1,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "id": "nav_shifted:0",
+   "label": "SHIFT + navigation knob",
+   "expected": "cc ch2 #121",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #121",
+     "count": 48,
+     "min": 1,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "perform:0",
+   "label": "PERFORM button",
+   "expected": "cc ch2 #101",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #101",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:bluetooth",
+   "label": "Bluetooth button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #102",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:reset",
+   "label": "RESET button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #102",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch7 #64",
+     "count": 3,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #117",
+     "count": 3,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #118",
+     "count": 3,
+     "min": 63,
+     "max": 63
+    }
+   ]
+  },
+  {
+   "id": "x:cc",
+   "label": "CC button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #103",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    },
+    {
+     "sig": "cc ch2 #104",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    }
+   ]
+  },
+  {
+   "id": "custom:0",
+   "label": "CLIP LAUNCH button",
+   "expected": "cc ch2 #105",
+   "verdict": "as profile",
+   "got": [
+    {
+     "sig": "cc ch2 #105",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:arp",
+   "label": "ARP button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #108",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:sus",
+   "label": "SUS button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch7 #64",
+     "count": 23,
+     "min": 0,
+     "max": 127
+    },
+    {
+     "sig": "cc ch2 #117",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #118",
+     "count": 1,
+     "min": 63,
+     "max": 63
+    },
+    {
+     "sig": "cc ch2 #103",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #104",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #110",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    }
+   ]
+  },
+  {
+   "id": "x:vel",
+   "label": "VEL button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #110",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:oct_down",
+   "label": "OCT down button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #112",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:oct_up",
+   "label": "OCT up button",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #114",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:0",
+   "label": "Pad 1",
+   "expected": "note ch10 #32",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #64",
+     "count": 6,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:1",
+   "label": "Pad 2",
+   "expected": "note ch10 #33",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "cc ch1 #7",
+     "count": 23,
+     "min": 85,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:2",
+   "label": "Pad 3",
+   "expected": "note ch10 #34",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #66",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:3",
+   "label": "Pad 4",
+   "expected": "note ch10 #35",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #66",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "note ch10 #67",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:4",
+   "label": "Pad 5",
+   "expected": "note ch10 #36",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #68",
+     "count": 2,
+     "min": 0,
+     "max": 96
+    }
+   ]
+  },
+  {
+   "id": "pad:5",
+   "label": "Pad 6",
+   "expected": "note ch10 #37",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #69",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:6",
+   "label": "Pad 7",
+   "expected": "note ch10 #38",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #70",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:7",
+   "label": "Pad 8",
+   "expected": "note ch10 #39",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #71",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:8",
+   "label": "Pad 9",
+   "expected": "note ch10 #40",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #72",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:9",
+   "label": "Pad 10",
+   "expected": "note ch10 #41",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #73",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:10",
+   "label": "Pad 11",
+   "expected": "note ch10 #42",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #74",
+     "count": 2,
+     "min": 0,
+     "max": 120
+    }
+   ]
+  },
+  {
+   "id": "pad:11",
+   "label": "Pad 12",
+   "expected": "note ch10 #43",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #75",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:12",
+   "label": "Pad 13",
+   "expected": "note ch10 #44",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #76",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:13",
+   "label": "Pad 14",
+   "expected": "note ch10 #45",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #77",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:14",
+   "label": "Pad 15",
+   "expected": "note ch10 #46",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #78",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "pad:15",
+   "label": "Pad 16",
+   "expected": "note ch10 #47",
+   "verdict": "differs",
+   "got": [
+    {
+     "sig": "note ch10 #79",
+     "count": 2,
+     "min": 0,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:pitch",
+   "label": "Pitch wheel (left wheel)",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #33",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #34",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch3 #33",
+     "count": 1,
+     "min": 38,
+     "max": 38
+    },
+    {
+     "sig": "cc ch3 #34",
+     "count": 1,
+     "min": 45,
+     "max": 45
+    },
+    {
+     "sig": "cc ch4 #33",
+     "count": 1,
+     "min": 36,
+     "max": 36
+    },
+    {
+     "sig": "cc ch4 #34",
+     "count": 1,
+     "min": 11,
+     "max": 11
+    },
+    {
+     "sig": "cc ch5 #33",
+     "count": 1,
+     "min": 39,
+     "max": 39
+    },
+    {
+     "sig": "cc ch5 #34",
+     "count": 1,
+     "min": 21,
+     "max": 21
+    },
+    {
+     "sig": "cc ch6 #33",
+     "count": 1,
+     "min": 20,
+     "max": 20
+    },
+    {
+     "sig": "cc ch6 #34",
+     "count": 1,
+     "min": 9,
+     "max": 9
+    },
+    {
+     "sig": "cc ch7 #33",
+     "count": 1,
+     "min": 12,
+     "max": 12
+    },
+    {
+     "sig": "cc ch7 #34",
+     "count": 1,
+     "min": 7,
+     "max": 7
+    },
+    {
+     "sig": "cc ch8 #33",
+     "count": 1,
+     "min": 9,
+     "max": 9
+    },
+    {
+     "sig": "cc ch8 #34",
+     "count": 1,
+     "min": 13,
+     "max": 13
+    },
+    {
+     "sig": "cc ch9 #33",
+     "count": 1,
+     "min": 27,
+     "max": 27
+    },
+    {
+     "sig": "cc ch9 #34",
+     "count": 1,
+     "min": 24,
+     "max": 24
+    },
+    {
+     "sig": "cc ch2 #39",
+     "count": 1,
+     "min": 47,
+     "max": 47
+    },
+    {
+     "sig": "cc ch3 #39",
+     "count": 1,
+     "min": 44,
+     "max": 44
+    },
+    {
+     "sig": "cc ch4 #39",
+     "count": 1,
+     "min": 87,
+     "max": 87
+    },
+    {
+     "sig": "cc ch5 #39",
+     "count": 1,
+     "min": 66,
+     "max": 66
+    },
+    {
+     "sig": "cc ch6 #39",
+     "count": 1,
+     "min": 57,
+     "max": 57
+    },
+    {
+     "sig": "cc ch7 #39",
+     "count": 1,
+     "min": 75,
+     "max": 75
+    },
+    {
+     "sig": "cc ch8 #39",
+     "count": 1,
+     "min": 95,
+     "max": 95
+    },
+    {
+     "sig": "cc ch9 #39",
+     "count": 1,
+     "min": 29,
+     "max": 29
+    },
+    {
+     "sig": "cc ch1 #7",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    },
+    {
+     "sig": "cc ch7 #1",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    },
+    {
+     "sig": "cc ch2 #117",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #118",
+     "count": 1,
+     "min": 63,
+     "max": 63
+    },
+    {
+     "sig": "cc ch2 #103",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #104",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #124",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "x:mod",
+   "label": "Modulation wheel (right wheel)",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "cc ch2 #33",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #34",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch3 #33",
+     "count": 1,
+     "min": 38,
+     "max": 38
+    },
+    {
+     "sig": "cc ch3 #34",
+     "count": 1,
+     "min": 45,
+     "max": 45
+    },
+    {
+     "sig": "cc ch4 #33",
+     "count": 1,
+     "min": 36,
+     "max": 36
+    },
+    {
+     "sig": "cc ch4 #34",
+     "count": 1,
+     "min": 11,
+     "max": 11
+    },
+    {
+     "sig": "cc ch5 #33",
+     "count": 1,
+     "min": 39,
+     "max": 39
+    },
+    {
+     "sig": "cc ch5 #34",
+     "count": 1,
+     "min": 21,
+     "max": 21
+    },
+    {
+     "sig": "cc ch6 #33",
+     "count": 1,
+     "min": 20,
+     "max": 20
+    },
+    {
+     "sig": "cc ch6 #34",
+     "count": 1,
+     "min": 9,
+     "max": 9
+    },
+    {
+     "sig": "cc ch7 #33",
+     "count": 1,
+     "min": 12,
+     "max": 12
+    },
+    {
+     "sig": "cc ch7 #34",
+     "count": 1,
+     "min": 7,
+     "max": 7
+    },
+    {
+     "sig": "cc ch8 #33",
+     "count": 1,
+     "min": 9,
+     "max": 9
+    },
+    {
+     "sig": "cc ch8 #34",
+     "count": 1,
+     "min": 13,
+     "max": 13
+    },
+    {
+     "sig": "cc ch9 #33",
+     "count": 1,
+     "min": 27,
+     "max": 27
+    },
+    {
+     "sig": "cc ch9 #34",
+     "count": 1,
+     "min": 24,
+     "max": 24
+    },
+    {
+     "sig": "cc ch2 #39",
+     "count": 1,
+     "min": 47,
+     "max": 47
+    },
+    {
+     "sig": "cc ch3 #39",
+     "count": 1,
+     "min": 44,
+     "max": 44
+    },
+    {
+     "sig": "cc ch4 #39",
+     "count": 1,
+     "min": 87,
+     "max": 87
+    },
+    {
+     "sig": "cc ch5 #39",
+     "count": 1,
+     "min": 66,
+     "max": 66
+    },
+    {
+     "sig": "cc ch6 #39",
+     "count": 1,
+     "min": 57,
+     "max": 57
+    },
+    {
+     "sig": "cc ch7 #39",
+     "count": 1,
+     "min": 75,
+     "max": 75
+    },
+    {
+     "sig": "cc ch8 #39",
+     "count": 1,
+     "min": 95,
+     "max": 95
+    },
+    {
+     "sig": "cc ch9 #39",
+     "count": 1,
+     "min": 29,
+     "max": 29
+    },
+    {
+     "sig": "cc ch1 #7",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    },
+    {
+     "sig": "cc ch7 #1",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    },
+    {
+     "sig": "cc ch2 #117",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #118",
+     "count": 1,
+     "min": 63,
+     "max": 63
+    },
+    {
+     "sig": "cc ch2 #103",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #104",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    },
+    {
+     "sig": "cc ch2 #124",
+     "count": 1,
+     "min": 127,
+     "max": 127
+    }
+   ]
+  },
+  {
+   "id": "key:48",
+   "label": "Lowest key",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "note ch7 #48",
+     "count": 1,
+     "min": 71,
+     "max": 71
+    }
+   ]
+  },
+  {
+   "id": "key:72",
+   "label": "Highest key",
+   "expected": null,
+   "verdict": "new",
+   "got": [
+    {
+     "sig": "note ch7 #48",
+     "count": 1,
+     "min": 0,
+     "max": 0
+    }
+   ]
+  }
+ ],
+ "unknown": [
+  {
+   "sig": "cc ch2 #88",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #90",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #92",
+   "count": 14
+  },
+  {
+   "sig": "cc ch2 #123",
+   "count": 8
+  },
+  {
+   "sig": "cc ch2 #124",
+   "count": 10
+  },
+  {
+   "sig": "cc ch3 #39",
+   "count": 3
+  },
+  {
+   "sig": "cc ch2 #125",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #122",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #102",
+   "count": 4
+  },
+  {
+   "sig": "cc ch1 #64",
+   "count": 8
+  },
+  {
+   "sig": "cc ch2 #117",
+   "count": 12
+  },
+  {
+   "sig": "cc ch2 #118",
+   "count": 12
+  },
+  {
+   "sig": "cc ch2 #103",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #104",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #108",
+   "count": 5
+  },
+  {
+   "sig": "cc ch2 #110",
+   "count": 5
+  },
+  {
+   "sig": "cc ch2 #112",
+   "count": 6
+  },
+  {
+   "sig": "cc ch2 #114",
+   "count": 6
+  },
+  {
+   "sig": "cc ch1 #70",
+   "count": 8
+  },
+  {
+   "sig": "cc ch1 #78",
+   "count": 4
+  },
+  {
+   "sig": "cc ch1 #24",
+   "count": 2
+  },
+  {
+   "sig": "cc ch1 #16",
+   "count": 4
+  },
+  {
+   "sig": "cc ch1 #40",
+   "count": 16
+  },
+  {
+   "sig": "cc ch1 #32",
+   "count": 12
+  },
+  {
+   "sig": "cc ch2 #24",
+   "count": 188
+  },
+  {
+   "sig": "cc ch2 #27",
+   "count": 6
+  },
+  {
+   "sig": "cc ch3 #24",
+   "count": 9
+  },
+  {
+   "sig": "cc ch2 #25",
+   "count": 276
+  },
+  {
+   "sig": "cc ch2 #26",
+   "count": 103
+  },
+  {
+   "sig": "cc ch2 #28",
+   "count": 4
+  },
+  {
+   "sig": "cc ch2 #29",
+   "count": 4
+  },
+  {
+   "sig": "cc ch2 #31",
+   "count": 150
+  },
+  {
+   "sig": "cc ch4 #39",
+   "count": 4
+  },
+  {
+   "sig": "cc ch7 #64",
+   "count": 26
+  },
+  {
+   "sig": "cc ch2 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch2 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch3 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch3 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch4 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch4 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch5 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch5 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch6 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch6 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch7 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch7 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch8 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch8 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch9 #33",
+   "count": 2
+  },
+  {
+   "sig": "cc ch9 #34",
+   "count": 2
+  },
+  {
+   "sig": "cc ch2 #39",
+   "count": 2
+  },
+  {
+   "sig": "cc ch5 #39",
+   "count": 2
+  },
+  {
+   "sig": "cc ch6 #39",
+   "count": 2
+  },
+  {
+   "sig": "cc ch7 #39",
+   "count": 2
+  },
+  {
+   "sig": "cc ch8 #39",
+   "count": 2
+  },
+  {
+   "sig": "cc ch9 #39",
+   "count": 2
+  }
+ ]
+}
