@@ -297,6 +297,18 @@ fn light(wanted: &[String]) -> Result<MidiOutputConnection, String> {
         .map_err(|err| err.to_string())
 }
 
+/// How long the device is left alone after it is asked for its display.
+const SETTLE: Duration = Duration::from_millis(200);
+
+/// Asks the device for its display, if its profile says it must be asked.
+fn take_display(out: &mut Option<MidiOutputConnection>, profile: &Profile) {
+    if let (Some(out), Some(display)) = (out, &profile.display) {
+        if !display.enter.is_empty() {
+            let _ = out.send(&display.enter);
+        }
+    }
+}
+
 /// Tells the device what changed on a surface, at most `budget` changes.
 /// With no port to write to, nothing is sent and nothing is forgotten.
 fn show(
@@ -497,6 +509,7 @@ fn main() -> ExitCode {
     let mut lights = light(&profile.device.outputs)
         .map_err(|err| eprintln!("no lights: {err}"))
         .ok();
+    take_display(&mut lights, &profile);
     let mut mix = Mix {
         gain: vec![0.0; buses],
         muted: vec![false; buses],
@@ -521,7 +534,7 @@ fn main() -> ExitCode {
     );
     let mut screen = Surface::default();
     let mut screen_differ = Differ::new();
-    let mut screen_at = Instant::now();
+    let mut screen_at = Instant::now() + SETTLE;
     // The last parameter moved, and where to.
     let mut moved = (String::new(), String::new());
 
@@ -547,11 +560,17 @@ fn main() -> ExitCode {
                 show(&mut lights, &profile, &mut screen_differ, &screen, 1);
                 std::thread::sleep(row_every);
             }
+            // Give the device its display back.
+            if let (Some(out), Some(display)) = (&mut lights, &profile.display) {
+                if !display.leave.is_empty() {
+                    let _ = out.send(&display.leave);
+                }
+            }
             return ExitCode::SUCCESS;
         }
         let mode = &mapper.modes()[usize::from(mapper.mode())];
         screen.lines = vec![mode.clone(), name.clone(), moved.0.clone(), moved.1.clone()];
-        if screen_at.elapsed() >= row_every {
+        if Instant::now() >= screen_at + row_every {
             show(&mut lights, &profile, &mut screen_differ, &screen, 1);
             screen_at = Instant::now();
         }
@@ -575,6 +594,8 @@ fn main() -> ExitCode {
                     port = name;
                     reading = Some(back);
                     lights = light(&profile.device.outputs).ok();
+                    take_display(&mut lights, &profile);
+                    screen_at = Instant::now() + SETTLE;
                     // The device forgot what it showed: tell it all again.
                     differ.invalidate();
                     screen_differ.invalidate();

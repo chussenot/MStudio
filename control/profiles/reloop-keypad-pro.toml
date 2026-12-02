@@ -43,14 +43,18 @@ focus = 0x3F
 # Red, orange, yellow, green, the blue of `selected`, deep blue, purple, white.
 tints = [0x30, 0x34, 0x3C, 0x0C, 0x0F, 0x03, 0x33, 0x3F]
 
-# B's frame, `F0 26 4A 16 04 <row> <16 characters> F7`. Not confirmed on the
-# device: nobody has said what its screen shows.
+# B's frame, `F0 26 4A 16 04 <row> <16 characters> F7`, seen to work on the
+# device, and only in what B calls DAW mode: a row written outside it does
+# not show. `enter` alone is enough (the hello B sends first is not needed),
+# and after `leave` a row is ignored again. The lights need neither.
 [display]
 rows = 4
 columns = 16
 frame = [0xF0, 0x26, 0x4A, 0x16, 0x04]
 # B sends one changed row every 35 ms and never more.
 interval_ms = 35
+enter = [0xF0, 0x26, 0x4A, 0x16, 0x01, 0x01, 0xF7]
+leave = [0xF0, 0x26, 0x4A, 0x16, 0x01, 0x00, 0xF7]
 
 # ---------------------------------------------------------------- pads
 [[control]]

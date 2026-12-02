@@ -141,6 +141,13 @@ pub struct Display {
     /// The least time between two rows, in milliseconds: the pace the
     /// device takes them at.
     pub interval_ms: u16,
+    /// The message that hands the display to the host, for a device that
+    /// keeps it otherwise; empty for one that needs none.
+    #[serde(default)]
+    pub enter: Vec<u8>,
+    /// The message that gives the display back, sent when the host stops.
+    #[serde(default)]
+    pub leave: Vec<u8>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -162,7 +162,7 @@ The button's own controller on its own channel, 127 on, 0 off
 | U6 | Which navigation-encoder value is clockwise; do the strip encoders accelerate (send 2, 3, … on a fast turn) | C4 |
 | U7 | Keyboard channel, velocity, aftertouch; pitch and modulation; sustain; octave buttons | C5 |
 | U8 | Does the colour byte behave as §3.2 says; how many distinct colours; does it work outside DAW mode; latency and maximum rate. Partly settled: it does behave so over USB, and pads lit on a device just switched on with nothing sent before: DAW mode is not needed for the lights | E |
-| U9 | Display: is the frame as §3.4; character set above ASCII; is a faster rate than one row per 35 ms safe; does it persist | F |
+| U9 | Display: is the frame as §3.4; character set above ASCII; is a faster rate than one row per 35 ms safe; does it persist. Settled in part on 2026-12-02: the frame is right, the display takes rows only after "enter DAW mode" (which needs no hello before it) and stops after "leave DAW mode". Character set, safe rate and persistence: open | F |
 | U10 | Does the device answer a Universal Device Inquiry, and with what | D1 |
 | U11 | Does anything acknowledge a host message; what happens on exit or unplug; does state survive a power cycle | D |
 | U12 | Fader resolution (are all 128 values reached), jitter at rest, behaviour at the ends | C3 |
