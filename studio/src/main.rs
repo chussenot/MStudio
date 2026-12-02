@@ -413,9 +413,9 @@ fn main() -> ExitCode {
                     }
                     // The modulation wheel opens the filter three octaves.
                     Message::ControlChange {
+                        channel: 1,
                         controller: 1,
                         value,
-                        ..
                     } => Some(LiveEvent::Set {
                         target,
                         param: Param::Cutoff,
