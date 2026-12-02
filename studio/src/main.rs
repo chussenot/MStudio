@@ -22,16 +22,19 @@
 //! message and what became of it, and a guided walk through the controls.
 //!
 //! shortcut: reads ALSA's raw MIDI device node, so Linux only, one port,
-//! held exclusively, and nothing is sent back (no lights, no display); move
-//! to midir behind `transport` when feedback is written.
+//! held exclusively; move to midir behind `transport` when another
+//! platform needs it. Of the feedback only the pads' lights are sent.
 
 mod ui;
 
 use std::fmt::Write as _;
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use mstudio_control::event::ControlEvent;
+use mstudio_control::feedback::{Differ, Light, Meaning, Motion, Surface};
+use mstudio_control::keypad_pro;
 use mstudio_control::mapping::{Command, Mapper};
 use mstudio_control::midi::Message;
 use mstudio_control::profile::Profile;
@@ -51,6 +54,18 @@ const KIT: [(&str, f32); 8] = [
     ("kit_shaker", 60.0),
     ("kit_tom", 48.0),
 ];
+
+/// A pad with a drum behind it, and the same pad while it is held.
+const PAD_IDLE: Light = Light {
+    meaning: Meaning::Selected,
+    motion: Motion::Steady,
+    bright: false,
+};
+const PAD_HELD: Light = Light {
+    meaning: Meaning::Playing,
+    motion: Motion::Steady,
+    bright: true,
+};
 
 /// Whole channel messages out of a raw MIDI byte stream, which may use
 /// running status and carry real-time bytes anywhere.
@@ -307,6 +322,32 @@ fn main() -> ExitCode {
         }
     });
 
+    // The lights: what the pads should show, and the device told only of
+    // what changed. Without a writable port the surface stays dark.
+    let mut lights = std::fs::OpenOptions::new().write(true).open(&port);
+    if let Err(err) = &lights {
+        eprintln!("no lights: {port} does not open for writing: {err}");
+    }
+    let mut surface = Surface::default();
+    let mut differ = Differ::new();
+    if !kit.is_empty() {
+        for id in (0..16).filter_map(|index| profile.control("pad", index)) {
+            surface.lights.insert(id, PAD_IDLE);
+        }
+    }
+    if let Ok(out) = &mut lights {
+        let _ = out.write_all(&keypad_pro::ENTER_DAW_MODE);
+    }
+    let mut show = |surface: &Surface| {
+        let Ok(out) = &mut lights else { return };
+        differ.flush(surface, usize::MAX, |op| {
+            keypad_pro::encode(&profile, &op, |bytes| {
+                let _ = out.write_all(bytes);
+            });
+        });
+    };
+    show(&surface);
+
     let mut framer = Framer::default();
     let mut bytes = [0_u8; 64];
     loop {
@@ -342,6 +383,14 @@ fn main() -> ExitCode {
                     id.index,
                     ui::js(&format!("{control:?}"))
                 );
+                if let Some(light) = surface.lights.get_mut(&id) {
+                    match control {
+                        ControlEvent::Pressed { .. } => *light = PAD_HELD,
+                        ControlEvent::Released { .. } => *light = PAD_IDLE,
+                        _ => {}
+                    }
+                    show(&surface);
+                }
                 let command = mapper.handle(&control);
                 if let Some(command) = command {
                     let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));

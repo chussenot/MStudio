@@ -4,7 +4,7 @@
 //! bytes -> midi::Message -> profile::Profile::decode -> event::ControlEvent
 //!       -> mapping::Mapper::handle -> mapping::Command -> (the application)
 //! (the application) -> feedback::Surface -> feedback::Differ -> FeedbackOp
-//!       -> (a device's encoder, not written yet) -> bytes
+//!       -> keypad_pro::encode -> bytes
 //! ```
 //!
 //! Everything here is pure logic: no device I/O, no audio, no threads. A
@@ -12,12 +12,12 @@
 //! another ([`mapping`]). The Reloop Keypad Pro's files are in `profiles/`
 //! and `mappings/`; nothing about that device is compiled in.
 //!
-//! What is deliberately missing: a MIDI transport backend, and any encoding
-//! of feedback into a device's bytes. Both wait for the hardware
-//! (`docs/hardware/reloop-keypad-pro/`).
+//! What is deliberately missing: a MIDI transport backend (the studio reads
+//! and writes ALSA's raw port itself), and the device's display.
 
 pub mod event;
 pub mod feedback;
+pub mod keypad_pro;
 pub mod mapping;
 pub mod midi;
 pub mod mock;

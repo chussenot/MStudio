@@ -3,9 +3,8 @@
 //! The application describes the whole surface each time something changes
 //! ([`Surface`]); the [`Differ`] remembers what the device already shows
 //! and emits only the differences, a bounded number per flush. Turning an
-//! op into a device's bytes is the device's encoder, and none is written
-//! yet: the Keypad Pro's light and display messages are known only from
-//! Bitwig's source (`docs/hardware/reloop-keypad-pro/PROTOCOL.md`).
+//! op into a device's bytes is the device's encoder: the Keypad Pro's is
+//! [`keypad_pro::encode`](crate::keypad_pro::encode).
 
 use std::collections::BTreeMap;
 
