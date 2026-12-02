@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 
 use crate::event::{ControlEvent, ControlId};
+use crate::feedback::Meaning;
 use crate::profile::{Encoding, Profile};
 
 /// A parameter of the application, by its place in [`Mapper::params`].
@@ -70,6 +71,47 @@ pub enum Action {
     Mode,
 }
 
+/// The light a binding gives its control: one of the feedback's meanings,
+/// or `tint`, a colour of its own for each control of the group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    Playing,
+    Selected,
+    Pending,
+    Muted,
+    Design,
+    Focus,
+    Tint,
+}
+
+impl Look {
+    fn meaning(self, control: ControlId) -> Meaning {
+        match self {
+            Look::Playing => Meaning::Playing,
+            Look::Selected => Meaning::Selected,
+            Look::Pending => Meaning::Pending,
+            Look::Muted => Meaning::Muted,
+            Look::Design => Meaning::Design,
+            Look::Focus => Meaning::Focus,
+            Look::Tint => Meaning::Tint(control.index),
+        }
+    }
+}
+
+/// A control the current mode lights.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lit {
+    pub control: ControlId,
+    pub meaning: Meaning,
+    /// What it shows while it is held, if not the same light brighter.
+    pub pressed: Option<Meaning>,
+    /// A toggle's parameter: the light is the switch's, on while it is.
+    pub param: Option<ParamId>,
+    /// Whether it is lit now: a toggle that is on, or anything else.
+    pub on: bool,
+}
+
 /// One binding, as the file writes it.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +136,15 @@ pub struct Bind {
     pub step: Option<f32>,
     /// Where the value starts; `min` without it.
     pub default: Option<f32>,
+    /// The control's light in this mode; without it the control is dark.
+    /// A toggle's is lit while the toggle is on.
+    pub light: Option<Look>,
+    /// The light while the control is held; without it, `light` brighter.
+    pub pressed: Option<Look>,
+    /// `set` and `nudge`: the control works the other way round. A fader
+    /// at the top gives `min`; an encoder turned clockwise goes down.
+    #[serde(default)]
+    pub reversed: bool,
 }
 
 fn one() -> f32 {
@@ -132,7 +183,7 @@ pub struct Param {
 #[derive(Debug, Clone, Copy)]
 enum Bound {
     Trigger { slot: u16 },
-    Set { param: ParamId },
+    Set { param: ParamId, reversed: bool },
     Nudge { param: ParamId, step: f32 },
     Toggle { param: ParamId },
     Invoke { action: ActionId },
@@ -166,6 +217,8 @@ pub struct Mapper {
     actions: Vec<String>,
     /// `binds[mode]`, the mode's own over the global ones.
     binds: Vec<HashMap<ControlId, Bound>>,
+    /// `looks[mode]`: the light of each control that has one.
+    looks: Vec<HashMap<ControlId, (Look, Option<Look>)>>,
 }
 
 impl Mapper {
@@ -192,11 +245,13 @@ impl Mapper {
         let mut params: Vec<Param> = Vec::new();
         let mut actions: Vec<String> = Vec::new();
         let mut binds = Vec::new();
+        let mut looks = Vec::new();
         for (mi, mode) in file.mode.iter().enumerate() {
             if modes[..mi].contains(&mode.name) {
                 return err(format!("mode `{}` is declared twice", mode.name));
             }
             let mut table: HashMap<ControlId, Bound> = HashMap::new();
+            let mut lit: HashMap<ControlId, (Look, Option<Look>)> = HashMap::new();
             // Global first, then the mode's own, which may replace them;
             // within one layer a control is bound once.
             for (layer, list) in [("global", &file.global), (mode.name.as_str(), &mode.bind)] {
@@ -217,7 +272,10 @@ impl Mapper {
                         Action::Set => group.encoding == Encoding::Absolute,
                         Action::Nudge => matches!(
                             group.encoding,
-                            Encoding::RelativeTwosComplement | Encoding::RelativeStep
+                            Encoding::RelativeTwosComplement
+                                | Encoding::RelativeSignedBit
+                                | Encoding::RelativeBinaryOffset
+                                | Encoding::RelativeStep
                         ),
                         Action::Toggle | Action::Invoke | Action::Mode => {
                             matches!(group.encoding, Encoding::Note | Encoding::Button)
@@ -278,9 +336,11 @@ impl Mapper {
                             },
                             Action::Set => Bound::Set {
                                 param: param(&mut params)?,
+                                reversed: bind.reversed,
                             },
                             Action::Nudge => {
-                                let step = bind.step.unwrap_or((bind.max - bind.min) / 127.0);
+                                let step = bind.step.unwrap_or((bind.max - bind.min) / 127.0)
+                                    * if bind.reversed { -1.0 } else { 1.0 };
                                 Bound::Nudge {
                                     param: param(&mut params)?,
                                     step,
@@ -306,10 +366,16 @@ impl Mapper {
                             },
                         };
                         table.insert(control, bound);
+                        // A mode's binding replaces a global one's light too.
+                        match bind.light {
+                            Some(look) => lit.insert(control, (look, bind.pressed)),
+                            None => lit.remove(&control),
+                        };
                     }
                 }
             }
             binds.push(table);
+            looks.push(lit);
         }
         Ok(Mapper {
             modes,
@@ -317,6 +383,7 @@ impl Mapper {
             params,
             actions,
             binds,
+            looks,
         })
     }
 
@@ -334,9 +401,14 @@ impl Mapper {
             (Bound::Trigger { slot }, ControlEvent::Released { .. }) => {
                 Some(Command::Release { slot })
             }
-            (Bound::Set { param }, ControlEvent::Absolute { value, .. }) => {
+            (Bound::Set { param, reversed }, ControlEvent::Absolute { value, .. }) => {
                 let p = &mut self.params[usize::from(param.0)];
-                p.value = p.min + (p.max - p.min) * f32::from(value.min(127)) / 127.0;
+                let at = if reversed {
+                    127 - value.min(127)
+                } else {
+                    value.min(127)
+                };
+                p.value = p.min + (p.max - p.min) * f32::from(at) / 127.0;
                 Some(Command::SetParam {
                     param,
                     value: p.value,
@@ -370,6 +442,30 @@ impl Mapper {
             }
             _ => None,
         }
+    }
+
+    /// The controls the current mode lights, in no order.
+    pub fn lights(&self) -> impl Iterator<Item = Lit> + '_ {
+        let mode = usize::from(self.mode);
+        self.looks[mode]
+            .iter()
+            .map(move |(&control, &(look, pressed))| {
+                let param = match self.binds[mode].get(&control) {
+                    Some(Bound::Toggle { param }) => Some(*param),
+                    _ => None,
+                };
+                let on = param.is_none_or(|p| {
+                    let p = &self.params[usize::from(p.0)];
+                    p.value == p.max
+                });
+                Lit {
+                    control,
+                    meaning: look.meaning(control),
+                    pressed: pressed.map(|look| look.meaning(control)),
+                    param,
+                    on,
+                }
+            })
     }
 
     pub fn mode(&self) -> u8 {

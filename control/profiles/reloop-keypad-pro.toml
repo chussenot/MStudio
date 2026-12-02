@@ -14,13 +14,47 @@
 # sends the same ones without it is unknown (PROTOCOL.md, U1).
 #
 # Channels are 1 to 16. Bitwig's source counts from 0; R counts from 1.
-# Input only: lights, display and the handshake are in PROTOCOL.md, and
-# deliberately not in any file a program reads.
+#
+# Since then the device arrived, and what was seen on it is said so in each
+# `source`. The ports, the lights and the display below are from the device
+# too (docs/hardware/reloop-keypad-pro/BLUETOOTH.md).
 
 [device]
 name = "Reloop Keypad Pro"
 status = "unverified"
-port_hint = "Keypad Pro"
+# The device is heard over USB (`Keypad Pro MIDI 1`) and over Bluetooth
+# (`KEYPAD MIDI Bluetooth`). It obeys the host over USB only: lights sent to
+# the Bluetooth port do nothing, by four different ways in.
+inputs = ["Keypad Pro", "KEYPAD MIDI Bluetooth"]
+outputs = ["Keypad Pro"]
+
+# A pad's colour is a Note On's velocity: bit 6 bright, then two bits each
+# of red, green and blue (B). It needs no handshake: pads lit on a device
+# just switched on. All eight tints were seen on the device, dim and bright;
+# of the rest, playing (green) and muted (red) bright, selected dim.
+[lights]
+bright = 0x40
+playing = 0x0C
+selected = 0x0F
+pending = 0x34
+muted = 0x30
+design = 0x33
+focus = 0x3F
+# Red, orange, yellow, green, the blue of `selected`, deep blue, purple, white.
+tints = [0x30, 0x34, 0x3C, 0x0C, 0x0F, 0x03, 0x33, 0x3F]
+
+# B's frame, `F0 26 4A 16 04 <row> <16 characters> F7`, seen to work on the
+# device, and only in what B calls DAW mode: a row written outside it does
+# not show. `enter` alone is enough (the hello B sends first is not needed),
+# and after `leave` a row is ignored again. The lights need neither.
+[display]
+rows = 4
+columns = 16
+frame = [0xF0, 0x26, 0x4A, 0x16, 0x04]
+# B sends one changed row every 35 ms and never more.
+interval_ms = 35
+enter = [0xF0, 0x26, 0x4A, 0x16, 0x01, 0x01, 0xF7]
+leave = [0xF0, 0x26, 0x4A, 0x16, 0x01, 0x00, 0xF7]
 
 # ---------------------------------------------------------------- pads
 [[control]]
@@ -168,12 +202,75 @@ source = "B+R. Controller 7 on channel 1 is also plain MIDI channel volume."
 
 # ------------------------------------------ navigation and transport
 [[control]]
+name = "zoom_out"
+encoding = "button"
+channel = 2
+number = 88
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. B names 88 a zoom."
+
+[[control]]
+name = "zoom_in"
+encoding = "button"
+channel = 2
+number = 90
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. B names 90 a zoom."
+
+[[control]]
+name = "automation"
+encoding = "button"
+channel = 2
+number = 92
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. B names it automation."
+
+[[control]]
+name = "bluetooth"
+encoding = "button"
+channel = 2
+number = 102
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. The Bluetooth pairing button: 127 when pressed; a 0 follows later, not on release."
+
+[[control]]
+name = "pad_cc"
+encoding = "button"
+channel = 2
+number = 103
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. The CC button. B reads it as a state: nonzero while the pads are in CC mode. Controller 104 follows it at 0; its meaning is not known."
+
+[[control]]
+name = "arp"
+encoding = "button"
+channel = 2
+number = 108
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. Seen at 127 only."
+
+[[control]]
+name = "velocity"
+encoding = "button"
+channel = 2
+number = 110
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. The VEL button. Seen at 127 only."
+
+[[control]]
+name = "octave_down"
+encoding = "button"
+channel = 2
+number = 112
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up."
+
+[[control]]
+name = "octave_up"
+encoding = "button"
+channel = 2
+number = 114
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up."
+
+[[control]]
 name = "strip_bank"
 encoding = "button"
 channel = 2
 number = 122
 count = 4
-source = "Captured 2026-12-02, in neither reference as such. VIEW steps through the four strip banks; the device sends the new bank's controller (122 for bank 1 to 125 for bank 4) at 127, and the same one closes its answer to the host's hello. B reads 122 as 'device ready': that is bank 1 being current."
+source = "Captured 2026-12-02, in neither reference as such. The Scene button steps through the four strip banks; the device sends the new bank's controller (122 for bank 1 to 125 for bank 4) at 127, and the same one closes its answer to the host's hello. B reads 122 as 'device ready': that is bank 1 being current."
 
 [[control]]
 name = "nav"

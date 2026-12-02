@@ -2,8 +2,9 @@
 //! the crate (and its tests) never names a MIDI library; and the bounded
 //! queue that takes messages off a MIDI callback thread.
 //!
-//! No backend is here. The intended one is `midir` (ALSA sequencer on
-//! Linux), added when there is a device to test it against.
+//! No backend is here: the studio opens the device itself, through
+//! `midir` (the ALSA sequencer on Linux), and does not use these traits
+//! yet.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};

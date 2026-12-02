@@ -6,6 +6,7 @@
 //! device: the profile is unverified until a capture replaces it.
 
 use mstudio_control::event::ControlEvent;
+use mstudio_control::feedback::{FeedbackOp, Light, Meaning};
 use mstudio_control::mapping::{Command, Mapper};
 use mstudio_control::midi::Message;
 use mstudio_control::mock::MockController;
@@ -243,4 +244,136 @@ fn a_mapping_with_a_typo_does_not_load() {
         broken("device = \"Reloop Keypad Pro\"", "device = \"Other\"")
             .contains("this mapping is for")
     );
+}
+
+/// The bytes here are the ones the device was seen to obey.
+#[test]
+fn lights_are_the_messages_the_device_took() {
+    let (mock, _) = setup();
+    let p = mock.profile();
+    let show = |op: FeedbackOp| {
+        let mut out = Vec::new();
+        p.show(&op, |bytes| out.push(bytes.to_vec()));
+        out
+    };
+    let sent = |group: &str, index, light| {
+        let control = p.control(group, index).unwrap();
+        show(FeedbackOp::Light { control, light })
+    };
+    let muted = Light {
+        meaning: Meaning::Muted,
+        bright: true,
+        ..Light::default()
+    };
+    // Pad 1, bright red, in each of the four pad banks.
+    assert_eq!(
+        sent("pad", 0, muted),
+        [
+            [0x99, 32, 0x70],
+            [0x99, 48, 0x70],
+            [0x99, 64, 0x70],
+            [0x99, 80, 0x70]
+        ]
+    );
+    assert_eq!(sent("pad", 3, Light::default())[0], [0x99, 35, 0]);
+    // Tints go round the palette, dim unless asked bright.
+    let tint = |n| Light {
+        meaning: Meaning::Tint(n),
+        ..Light::default()
+    };
+    assert_eq!(sent("pad", 0, tint(1))[0], [0x99, 32, 0x34]);
+    assert_eq!(sent("pad", 0, tint(9))[0], [0x99, 32, 0x34]);
+    // Play: its own controller, on channel 2.
+    assert_eq!(sent("play", 0, muted), [[0xB1, 80, 127]]);
+    assert_eq!(sent("play", 0, Light::default()), [[0xB1, 80, 0]]);
+    // Strip 3's solo button, in the first of its banks; a fader has no light.
+    assert_eq!(sent("strip_solo", 2, muted)[0], [0xB3, 20, 127]);
+    assert!(sent("fader", 0, muted).is_empty());
+
+    // A row of the display: Bitwig's frame, sixteen cells whatever the text.
+    let line = |row, text: &str| {
+        show(FeedbackOp::Line {
+            row,
+            text: text.into(),
+        })
+    };
+    let mut frame = vec![0xF0, 0x26, 0x4A, 0x16, 0x04, 1];
+    frame.extend(b"caf  au lait, tr");
+    frame.push(0xF7);
+    assert_eq!(line(1, "caf\u{e9} au lait, tr\u{e8}s long"), [frame]);
+    assert!(line(4, "no such row").is_empty());
+    assert_eq!(line(0, "")[0].len(), 6 + 16 + 1);
+}
+
+#[test]
+fn the_device_is_heard_on_two_ports_and_lit_on_one() {
+    let (mock, _) = setup();
+    let device = &mock.profile().device;
+    assert_eq!(device.inputs, ["Keypad Pro", "KEYPAD MIDI Bluetooth"]);
+    assert_eq!(device.outputs, ["Keypad Pro"]);
+}
+
+#[test]
+fn a_reversed_binding_works_the_other_way_round() {
+    let profile = Profile::from_toml(PROFILE).unwrap();
+    // Fader 1 and encoder 1 of the instrument mode, turned upside down.
+    let text = MAPPING
+        .replacen(
+            "target = \"instrument.gain\"",
+            "target = \"instrument.gain\"\nreversed = true",
+            1,
+        )
+        .replacen(
+            "target = \"instrument.pitch\"",
+            "target = \"instrument.pitch\"\nreversed = true",
+            1,
+        );
+    let mut mapper = Mapper::from_toml(&text, &profile).unwrap();
+    let mock = MockController::new(profile);
+    let value = |command| match command {
+        Some(Command::SetParam { value, .. }) => value,
+        other => panic!("not a parameter: {other:?}"),
+    };
+    // The fader at the top gives the least gain, at the bottom the most.
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.slide("fader", 0, 127))),
+        -36.0
+    );
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.slide("fader", 0, 0))),
+        6.0
+    );
+    // The encoder turned clockwise goes down from its default of 0.
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.turn("encoder", 0, 1))),
+        -10.0
+    );
+}
+
+#[test]
+fn a_binding_lights_its_control_and_a_toggle_only_while_it_is_on() {
+    let (mock, mut mapper) = setup();
+    let p = mock.profile();
+    let lit = |mapper: &Mapper, group: &str, index| {
+        let control = p.control(group, index).unwrap();
+        mapper.lights().find(|l| l.control == control)
+    };
+    // The pads, each its own tint; a fader has no light.
+    let pad = lit(&mapper, "pad", 5).unwrap();
+    assert_eq!(
+        (pad.meaning, pad.on, pad.param),
+        (Meaning::Tint(5), true, None)
+    );
+    assert!(lit(&mapper, "fader", 0).is_none());
+    assert!(lit(&mapper, "strip_solo", 2).is_none());
+
+    // In the mixer, a solo button is its switch's light.
+    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
+    let solo = lit(&mapper, "strip_solo", 2).unwrap();
+    assert_eq!((solo.meaning, solo.on), (Meaning::Playing, false));
+    play(&mock, &mut mapper, mock.press("strip_solo", 2, 127));
+    assert!(lit(&mapper, "strip_solo", 2).unwrap().on);
+    assert!(!lit(&mapper, "strip_solo", 3).unwrap().on);
+    // And the pads, which the mixer does not bind, are dark there.
+    assert!(lit(&mapper, "pad", 5).is_none());
 }

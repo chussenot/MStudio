@@ -19,7 +19,8 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 | `renders/` | QOA (the engine's music format) and an MP3 for listening. |
 | `tools/analyze.py` | Measures a render against the form: length, loudness, crest and spectrum per section. |
 | `control/` | `mstudio-control`, a Rust crate: control-surface logic (device profiles, mappings, feedback) with no device or audio I/O. `cargo test` in that directory. |
-| `studio/` | `mstudio`, the binary: plays Sonomorph's live studio from the Reloop Keypad Pro, through `control/`'s profile and mapping. `mise run play` (Linux; needs a Sonomorph checkout next to this repository). While it plays it serves a debug page on <http://127.0.0.1:7878>: the surface drawn, every message and what the engine got from it, and a guided walk through the controls that checks each against the profile and saves what it found under `captures/`. |
+| `studio/` | `mstudio`, the binary: plays Sonomorph's live studio from the Reloop Keypad Pro, through `control/`'s profile and mapping. `mise run play` (needs a Sonomorph checkout next to this repository; tried on Linux only). While it plays it serves a debug page on <http://127.0.0.1:7878>: the surface drawn, every message and what the engine got from it, and a guided walk through the controls that checks each against the profile and saves what it found under `captures/`. |
+| `docs/hardware/LEARNING.md` | A proposal, not built: a walk that writes the profile of a controller MStudio does not know. |
 | `docs/hardware/reloop-keypad-pro/` | The Reloop Keypad Pro: architecture, control modes, protocol notes, the investigation, and the first captures from the device. Written before the device arrived; only its README's opening note and `captures/` are from hardware. |
 
 ## The Keypad Pro, as the studio plays it
@@ -29,11 +30,20 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 `mise run play` starts `mstudio`. The drawing is the one its debug page
 lights up as the controls move.
 
+Over USB the device is found by itself. Over Bluetooth, pair it once and
+name the port; the steps, and what to do when nothing arrives, are in
+[BLUETOOTH.md](docs/hardware/reloop-keypad-pro/BLUETOOTH.md).
+
+```sh
+mise run play                        # the first port named like the Keypad: USB when it is plugged in
+mise run play -- --port bluetooth    # the Bluetooth one
+```
+
 | Control | Does |
 |---|---|
 | Keys, the two wheels | Play the chosen instrument (`--instrument`), open its filter, bend its pitch. |
 | Pads | Strike the drum machine. Each drum has its colour; a pad brightens while it is held. |
-| `view` | Steps through the device's four strip banks, each a mode: instrument, mixer, design, performance. The bank's LED shows the mode. |
+| `scene` | Steps through the device's four strip banks, each a mode: instrument, mixer, design, performance. The bank's LED shows the mode. |
 | The eight strips | What the mode says. In the mixer: a bus each, with its fader, sends, solo, and mute on shift + solo. |
 | Master fader | The master's gain. |
 | Screen | The mode, the instrument, the last parameter moved and its value. |

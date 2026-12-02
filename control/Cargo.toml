@@ -7,8 +7,8 @@ description = "Hardware control surfaces for MStudio: device profiles, control e
 publish = false
 
 # Two dependencies, both for reading the data files that describe a device
-# and a mapping. No MIDI transport yet: see docs/hardware/reloop-keypad-pro/
-# REFERENCES.md for why midir waits for the hardware.
+# and a mapping. No MIDI transport here: the studio opens the device itself,
+# through midir (docs/hardware/reloop-keypad-pro/BLUETOOTH.md).
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
