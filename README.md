@@ -19,7 +19,8 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 | `renders/` | QOA (the engine's music format) and an MP3 for listening. |
 | `tools/analyze.py` | Measures a render against the form: length, loudness, crest and spectrum per section. |
 | `control/` | `mstudio-control`, a Rust crate: control-surface logic (device profiles, mappings, feedback) with no device or audio I/O. `cargo test` in that directory. |
-| `docs/hardware/reloop-keypad-pro/` | Preparation for the Reloop Keypad Pro: architecture, control modes, protocol notes, and the investigation to run when the device arrives. Nothing there is validated on hardware yet. |
+| `studio/` | `mstudio`, the binary: plays Sonomorph's live studio from the Reloop Keypad Pro, through `control/`'s profile and mapping. `make play` (Linux; needs a Sonomorph checkout next to this repository). |
+| `docs/hardware/reloop-keypad-pro/` | The Reloop Keypad Pro: architecture, control modes, protocol notes, the investigation, and the first captures from the device. Written before the device arrived; only its README's opening note and `captures/` are from hardware. |
 
 ## Render
 

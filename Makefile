@@ -3,7 +3,8 @@
 #   make            compose and render every deliverable of Filament
 #   make check      measure the render against the form (needs numpy)
 #   make clean
-#   make control    test the control-surface crate (needs cargo only)
+#   make control    test the control-surface crate and the studio
+#   make play       play the live rig from the Reloop Keypad Pro
 #
 # The engine is not vendored: it is fetched at a pinned commit and built
 # once into .cache/ (needs git, cargo and a C compiler).
@@ -51,5 +52,11 @@ clean:
 
 control:
 	cd control && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+	cd studio && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
-.PHONY: all check clean control
+# Play the live rig from the Keypad Pro. Needs a Sonomorph checkout next to
+# this repository (studio/Cargo.toml) and, on Linux, the ALSA headers.
+play:
+	cd studio && cargo run --release -- $(ARGS)
+
+.PHONY: all check clean control play

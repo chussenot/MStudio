@@ -4,3 +4,4 @@ renders/*.wav
 stem_*.score
 control/target/
 renders/*
+studio/target/

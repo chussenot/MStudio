@@ -1,0 +1,17 @@
+[package]
+name = "mstudio"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Plays the Sonomorph studio live from a control surface: the application mstudio-control's commands reach"
+publish = false
+
+[dependencies]
+mstudio-control = { path = "../control" }
+
+[dependencies.sonomorph]
+# shortcut: the checkout next to this repository, so the two can change
+# together and `@library/` finds its samples; pin a git rev (as the
+# Makefile's SONOMORPH_REV does) when someone else has to build this.
+path = "../../sonomorph"
+features = ["render-advanced", "output"]
