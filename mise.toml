@@ -1,0 +1,78 @@
+# MStudio: compositions for the Sonomorph advanced engine, and the studio
+# that plays it from a control surface.
+#
+#   mise run            compose and render every deliverable of Filament
+#   mise run check      measure the render against the form
+#   mise run clean
+#   mise run control    test the control-surface crate and the studio
+#   mise run play       play the live rig from the Reloop Keypad Pro
+
+[tools]
+rust = "latest"
+uv = "latest"
+
+[env]
+# The engine is not vendored: it is fetched at this commit and built once
+# into .cache/ (needs git, cargo and a C compiler).
+SONOMORPH_REPO = "https://github.com/chussenot/sonomorph"
+SONOMORPH_REV = "4406271e35cf11d2c1670f6a72948e7bb6757f14"
+
+[tasks.default]
+depends = ["render"]
+
+# Runs every time: git and cargo do nothing when the pin has not moved, and
+# then leave the renderer's date alone, so `render` is not redone. (mise
+# counts this file as a source of every task: editing it renders once more.)
+[tasks.engine]
+description = "Fetch the engine at its pinned commit and build its renderer"
+run = [
+  "mkdir -p .cache",
+  'test -d .cache/sonomorph || GIT_LFS_SKIP_SMUDGE=1 git clone "$SONOMORPH_REPO" .cache/sonomorph',
+  'git -C .cache/sonomorph cat-file -e "$SONOMORPH_REV" 2>/dev/null || git -C .cache/sonomorph fetch --quiet origin',
+  'git -C .cache/sonomorph checkout --quiet "$SONOMORPH_REV"',
+  "cd .cache/sonomorph && cargo build --quiet --release --features render,render-advanced --bin sonomorph-render",
+]
+
+[tasks.compose]
+description = "Write Filament's score from its generator"
+sources = ["compositions/filament/compose.py", "compositions/filament/palette.inc"]
+outputs = ["compositions/filament/filament.score"]
+run = "python3 compositions/filament/compose.py"
+
+# QOA is the engine's own music format (what a game embeds); the WAV is to
+# work from; the MP3 is for listening anywhere (ffmpeg encodes the WAV).
+[tasks.render]
+description = "Compose and render Filament: QOA, WAV and MP3"
+depends = ["engine", "compose"]
+sources = ["compositions/filament/filament.score", ".cache/sonomorph/target/release/sonomorph-render"]
+outputs = ["renders/filament.qoa", "renders/filament.wav", "renders/filament.mp3"]
+run = [
+  "mkdir -p renders",
+  ".cache/sonomorph/target/release/sonomorph-render compositions/filament/filament.score renders/filament.qoa",
+  ".cache/sonomorph/target/release/sonomorph-render compositions/filament/filament.score renders/filament.wav",
+  "ffmpeg -v error -y -i renders/filament.wav -codec:a libmp3lame -b:a 192k renders/filament.mp3",
+]
+
+[tasks.check]
+description = "Measure the render against the form (uv brings numpy)"
+depends = ["render"]
+run = "uv run --with numpy tools/analyze.py renders/filament.wav --bars 8"
+
+[tasks.clean]
+description = "Remove the working WAV"
+run = "rm -f renders/filament.wav"
+
+[tasks.control]
+description = "Format-check, lint and test the control crate and the studio"
+run = [
+  "cd control && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+  "cd studio && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+]
+
+# Needs a Sonomorph checkout next to this repository (studio/Cargo.toml)
+# and, on Linux, the ALSA headers. Arguments go to mstudio:
+#   mise run play -- --instrument band_bass
+[tasks.play]
+description = "Play the live rig from the Reloop Keypad Pro"
+dir = "studio"
+run = "cargo run --release --"

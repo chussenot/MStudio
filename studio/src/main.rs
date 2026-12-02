@@ -1,0 +1,394 @@
+//! `mstudio`: plays Sonomorph's live studio from the Reloop Keypad Pro.
+//!
+//! ```text
+//! raw MIDI -> midi::Message -> Profile::decode -> Mapper::handle -> Command
+//!          -> (this file) -> sonomorph::advanced::LiveEvent -> the device
+//! ```
+//!
+//! The device and what its controls do are `mstudio-control`'s data files.
+//! This file is the application those commands reach: it gives a mapping's
+//! parameter names (`instrument.cutoff`, `bus.2.gain`, `master.gain`) their
+//! place in the rig. What the profile does not know (the keys, the wheels)
+//! plays the chosen instrument directly.
+//!
+//! ```text
+//! cargo run --release
+//! cargo run --release -- --instrument band_bass
+//! cargo run --release -- --port /dev/snd/midiC2D0 my_rig.score
+//! ```
+//!
+//! shortcut: reads ALSA's raw MIDI device node, so Linux only, one port,
+//! held exclusively, and nothing is sent back (no lights, no display); move
+//! to midir behind `transport` when feedback is written.
+
+use std::io::Read;
+use std::process::ExitCode;
+
+use mstudio_control::mapping::{Command, Mapper};
+use mstudio_control::midi::Message;
+use mstudio_control::profile::Profile;
+use sonomorph::advanced::{LiveEvent, LiveOutput, Param, Target, TargetKind};
+
+const PROFILE: &str = include_str!("../../control/profiles/reloop-keypad-pro.toml");
+const MAPPING: &str = include_str!("../../control/mappings/reloop-keypad-pro.default.toml");
+
+/// What a row of eight pads plays: (instrument, the pitch it is struck at).
+const KIT: [(&str, f32); 8] = [
+    ("kit_kick", 33.0),
+    ("kit_snare", 55.0),
+    ("kit_snare_wires", 60.0),
+    ("kit_clap", 60.0),
+    ("kit_hat", 60.0),
+    ("kit_hat_open", 60.0),
+    ("kit_shaker", 60.0),
+    ("kit_tom", 48.0),
+];
+
+/// Whole channel messages out of a raw MIDI byte stream, which may use
+/// running status and carry real-time bytes anywhere.
+#[derive(Default)]
+struct Framer {
+    status: u8,
+    data: [u8; 2],
+    len: usize,
+}
+
+impl Framer {
+    /// The message `byte` completes, and its length.
+    fn push(&mut self, byte: u8) -> Option<([u8; 3], usize)> {
+        if byte >= 0xF8 {
+            return None; // real time: may fall inside another message
+        }
+        if byte >= 0x80 {
+            // A system message ends running status; its data is skipped.
+            self.status = if byte < 0xF0 { byte } else { 0 };
+            self.len = 0;
+            return None;
+        }
+        if self.status == 0 {
+            return None;
+        }
+        self.data[self.len] = byte;
+        self.len += 1;
+        let need = if matches!(self.status & 0xF0, 0xC0 | 0xD0) {
+            1
+        } else {
+            2
+        };
+        if self.len < need {
+            return None;
+        }
+        self.len = 0;
+        Some(([self.status, self.data[0], self.data[1]], 1 + need))
+    }
+}
+
+/// Where a mapping's parameter lands in the rig.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Wire {
+    Set(Target, Param),
+    /// A send to the aux return of that index.
+    Send(Target, u8),
+}
+
+/// The place of a parameter name: `instrument.<p>` and `patch.<p>` on the
+/// played instrument, `bus.<n>.<p>` on the rig's n-th bus, `master.<p>`;
+/// `<p>` a studio parameter or `send.<aux>`. `None` for a name the engine
+/// has nothing for (a transport, a pattern, a macro).
+fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) -> Option<Wire> {
+    let (head, mut rest) = name.split_once('.')?;
+    let target = match head {
+        "instrument" | "patch" => Target::Instrument(keys),
+        "master" => Target::Master,
+        "bus" => {
+            let (n, tail) = rest.split_once('.')?;
+            rest = tail;
+            let n: usize = n.parse().ok()?;
+            Target::Bus(u8::try_from(n.checked_sub(1).filter(|&at| at < buses)?).ok()?)
+        }
+        _ => return None,
+    };
+    if let Some(name) = rest.strip_prefix("send.") {
+        return Some(Wire::Send(target, aux(name)?));
+    }
+    let param = match rest {
+        "gain" => Param::Gain,
+        "cutoff" => Param::Cutoff,
+        "pitch" => Param::Pitch,
+        "pan" => Param::Pan,
+        "res" => Param::Resonance,
+        "attack" => Param::Attack,
+        "decay" => Param::Decay,
+        "sustain" => Param::Sustain,
+        "release" => Param::Release,
+        "fenv" => Param::FilterEnv,
+        "drive" => Param::Drive,
+        "sub" => Param::Sub,
+        "lfo1.rate" => Param::Lfo1Rate,
+        "lfo1.cutoff" => Param::Lfo1Cutoff,
+        _ => return None,
+    };
+    Some(Wire::Set(target, param))
+}
+
+/// The first raw MIDI port ALSA lists.
+fn first_port() -> Option<String> {
+    let mut ports: Vec<_> = std::fs::read_dir("/dev/snd")
+        .ok()?
+        .filter_map(|entry| entry.ok()?.path().to_str().map(str::to_owned))
+        .filter(|path| path.contains("/midiC"))
+        .collect();
+    ports.sort();
+    ports.into_iter().next()
+}
+
+fn main() -> ExitCode {
+    let mut path = concat!(env!("CARGO_MANIFEST_DIR"), "/rig.score").to_owned();
+    let mut name = "synth_sequence".to_owned();
+    let mut port = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--instrument" => &mut name,
+            "--port" => port.insert(String::new()),
+            _ => {
+                path = arg;
+                continue;
+            }
+        };
+        let Some(value) = args.next() else {
+            eprintln!("usage: mstudio [--port <device>] [--instrument <name>] [rig.score]");
+            return ExitCode::from(2);
+        };
+        *slot = value;
+    }
+    let profile = Profile::from_toml(PROFILE).expect("the shipped profile loads");
+    let mut mapper = Mapper::from_toml(MAPPING, &profile).expect("the shipped mapping fits it");
+    let Some(port) = port.or_else(first_port) else {
+        eprintln!("no MIDI port in /dev/snd: is the controller plugged in?");
+        return ExitCode::FAILURE;
+    };
+    let mut midi = match std::fs::File::open(&port) {
+        Ok(midi) => midi,
+        Err(err) => {
+            eprintln!("{port}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rig = match LiveOutput::open(&path, 1024) {
+        Ok(rig) => rig,
+        Err(err) => {
+            eprintln!("{path}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let index_of = |kind, name: &str| match rig.find(kind, name)? {
+        Target::Instrument(index) | Target::Bus(index) | Target::Aux(index) => Some(index),
+        Target::Master => None,
+    };
+    let Some(keys) = index_of(TargetKind::Instrument, &name) else {
+        eprintln!(
+            "{path}: the rig has no instrument `{name}`. It has: {}",
+            rig.names(TargetKind::Instrument).join(", ")
+        );
+        return ExitCode::FAILURE;
+    };
+    let kit: Vec<(u8, f32)> = KIT
+        .iter()
+        .filter_map(|&(name, pitch)| Some((index_of(TargetKind::Instrument, name)?, pitch)))
+        .collect();
+    let buses = rig.names(TargetKind::Bus).len();
+    // Every parameter of the mapping, resolved once; `None` is told once.
+    let mut wires: Vec<(Option<Wire>, bool)> = mapper
+        .params()
+        .iter()
+        .map(|p| {
+            let aux = |name: &str| index_of(TargetKind::Aux, name);
+            (wire(&p.name, keys, buses, aux), false)
+        })
+        .collect();
+    println!(
+        "{port} plays `{name}` of {path} at {} Hz, mode `{}`; Ctrl-C to stop",
+        rig.sample_rate(),
+        mapper.modes()[usize::from(mapper.mode())]
+    );
+
+    let mut framer = Framer::default();
+    let mut bytes = [0_u8; 64];
+    loop {
+        let read = match midi.read(&mut bytes) {
+            Ok(0) => return ExitCode::SUCCESS,
+            Ok(read) => read,
+            Err(err) => {
+                eprintln!("{port}: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        for (raw, len) in bytes[..read].iter().filter_map(|&byte| framer.push(byte)) {
+            let Ok(message) = Message::parse(&raw[..len]) else {
+                continue;
+            };
+            let target = Target::Instrument(keys);
+            let event = if let Some(control) = profile.decode(&message) {
+                // A control of the surface: the mapping says what it does.
+                match mapper.handle(&control) {
+                    Some(Command::Trigger { slot, velocity }) if !kit.is_empty() => {
+                        let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
+                        LiveEvent::NoteOn {
+                            instrument,
+                            pitch,
+                            velocity,
+                        }
+                    }
+                    Some(Command::Release { slot }) if !kit.is_empty() => {
+                        let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
+                        LiveEvent::NoteOff { instrument, pitch }
+                    }
+                    Some(Command::SetParam { param, value }) => {
+                        let (wire, told) = &mut wires[usize::from(param.0)];
+                        match *wire {
+                            Some(Wire::Set(target, param)) => LiveEvent::Set {
+                                target,
+                                param,
+                                value,
+                            },
+                            Some(Wire::Send(from, aux)) => LiveEvent::SetSend {
+                                from,
+                                aux,
+                                db: value,
+                            },
+                            None => {
+                                if !std::mem::replace(told, true) {
+                                    let name = &mapper.params()[usize::from(param.0)].name;
+                                    println!("`{name}` has no place in the engine yet");
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    Some(Command::Mode { mode }) => {
+                        println!("mode `{}`", mapper.modes()[usize::from(mode)]);
+                        continue;
+                    }
+                    Some(Command::Invoke { action }) => {
+                        let name = &mapper.actions()[usize::from(action.0)];
+                        println!("`{name}` is not written yet");
+                        continue;
+                    }
+                    _ => continue,
+                }
+            } else {
+                // Not the surface's: the keys and the wheels, played as they are.
+                match message {
+                    Message::NoteOn { note, velocity, .. } if velocity > 0 => LiveEvent::NoteOn {
+                        instrument: keys,
+                        pitch: f32::from(note),
+                        velocity,
+                    },
+                    Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
+                        LiveEvent::NoteOff {
+                            instrument: keys,
+                            pitch: f32::from(note),
+                        }
+                    }
+                    // The modulation wheel opens the filter three octaves.
+                    Message::ControlChange {
+                        controller: 1,
+                        value,
+                        ..
+                    } => LiveEvent::Set {
+                        target,
+                        param: Param::Cutoff,
+                        value: 3.0 * f32::from(value) / 127.0,
+                    },
+                    // The pitch wheel bends a tone each way.
+                    Message::PitchBend { value, .. } => LiveEvent::Set {
+                        target,
+                        param: Param::Pitch,
+                        value: 200.0 * f32::from(value) / 8192.0,
+                    },
+                    Message::PolyPressure { .. } | Message::ChannelPressure { .. } => continue,
+                    other => {
+                        println!("not in the profile: {other:?}");
+                        continue;
+                    }
+                }
+            };
+            if rig.send(event).is_err() {
+                eprintln!("dropped an event: the queue is full");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_framer_follows_running_status_through_real_time_bytes() {
+        let mut framer = Framer::default();
+        let stream = [
+            0x40, // data before any status: ignored
+            0x90, 60, 0xF8, 100, // a note on with a clock tick inside it
+            62, 0, // running status
+            0xF0, 1, 2, 0xF7, 3, // a SysEx, and data that belongs to nothing
+            0xD1, 5, // one data byte
+            0xE0, 0, 64,
+        ];
+        let got: Vec<_> = stream
+            .iter()
+            .filter_map(|&b| framer.push(b))
+            .map(|(raw, len)| raw[..len].to_vec())
+            .collect();
+        assert_eq!(
+            got,
+            [
+                vec![0x90, 60, 100],
+                vec![0x90, 62, 0],
+                vec![0xD1, 5],
+                vec![0xE0, 0, 64]
+            ]
+        );
+    }
+
+    #[test]
+    fn every_parameter_of_the_shipped_mapping_is_wired_or_known_not_to_be() {
+        let profile = Profile::from_toml(PROFILE).unwrap();
+        let mapper = Mapper::from_toml(MAPPING, &profile).unwrap();
+        let aux = |name: &str| {
+            ["hall", "echo"]
+                .iter()
+                .position(|a| *a == name)
+                .map(|a| a as u8)
+        };
+        let wired = |name: &str| wire(name, 3, 8, aux);
+        assert_eq!(
+            wired("instrument.cutoff"),
+            Some(Wire::Set(Target::Instrument(3), Param::Cutoff))
+        );
+        assert_eq!(
+            wired("bus.2.send.echo"),
+            Some(Wire::Send(Target::Bus(1), 1))
+        );
+        assert_eq!(
+            wired("master.gain"),
+            Some(Wire::Set(Target::Master, Param::Gain))
+        );
+        assert_eq!(wired("bus.9.gain"), None);
+        assert_eq!(wired("bus.0.gain"), None);
+        // What the engine has nothing for, by its first word: a new family
+        // in the mapping must be wired here or added to this list.
+        for p in mapper.params() {
+            let family = p.name.split('.').next().unwrap();
+            let unwired = ["transport", "surface", "pattern", "macro", "gen"].contains(&family)
+                || ["patch.detune", "bus.select", "bus.solo", "bus.mute"].contains(
+                    &p.name
+                        .replace(|c: char| c.is_ascii_digit(), "")
+                        .replace("..", ".")
+                        .as_str(),
+                );
+            assert_eq!(wired(&p.name).is_none(), unwired, "{}", p.name);
+        }
+    }
+}
