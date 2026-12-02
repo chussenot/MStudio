@@ -14,5 +14,9 @@ turn's direction was not noted), the pitch wheel (it sent nothing), why
 knob B and fader 8 stopped short of 127, pad banks, and everything about
 output (lights, display, handshake).
 
+`guided-<time>.json` files come from the debug page of `mstudio`
+(`mise run play`, then <http://127.0.0.1:7878>): its guided walk asks for one
+control at a time and records what arrived against what the profile expects.
+
 Later steps of [INVESTIGATION.md](../INVESTIGATION.md) can use
 `tools/keypad/capture.sh`.

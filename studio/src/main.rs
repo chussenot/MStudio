@@ -17,12 +17,20 @@
 //! cargo run --release -- --port /dev/snd/midiC2D0 my_rig.score
 //! ```
 //!
+//! While it plays it serves a debug page (`ui.rs`) on
+//! <http://127.0.0.1:7878> (`--ui <port>` for another): the surface, every
+//! message and what became of it, and a guided walk through the controls.
+//!
 //! shortcut: reads ALSA's raw MIDI device node, so Linux only, one port,
 //! held exclusively, and nothing is sent back (no lights, no display); move
 //! to midir behind `transport` when feedback is written.
 
+mod ui;
+
+use std::fmt::Write as _;
 use std::io::Read;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use mstudio_control::mapping::{Command, Mapper};
 use mstudio_control::midi::Message;
@@ -146,10 +154,12 @@ fn main() -> ExitCode {
     let mut path = concat!(env!("CARGO_MANIFEST_DIR"), "/rig.score").to_owned();
     let mut name = "synth_sequence".to_owned();
     let mut port = None;
+    let mut ui_port = "7878".to_owned();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--instrument" => &mut name,
+            "--ui" => &mut ui_port,
             "--port" => port.insert(String::new()),
             _ => {
                 path = arg;
@@ -157,7 +167,9 @@ fn main() -> ExitCode {
             }
         };
         let Some(value) = args.next() else {
-            eprintln!("usage: mstudio [--port <device>] [--instrument <name>] [rig.score]");
+            eprintln!(
+                "usage: mstudio [--port <device>] [--instrument <name>] [--ui <port>] [rig.score]"
+            );
             return ExitCode::from(2);
         };
         *slot = value;
@@ -175,8 +187,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let rig = match LiveOutput::open(&path, 1024) {
-        Ok(rig) => rig,
+    // A tap of three seconds of blocks, drained many times a second.
+    let (rig, mut tap) = match LiveOutput::open_tapped(&path, 1024, 4096) {
+        Ok(opened) => opened,
         Err(err) => {
             eprintln!("{path}: {err}");
             return ExitCode::FAILURE;
@@ -207,11 +220,92 @@ fn main() -> ExitCode {
             (wire(&p.name, keys, buses, aux), false)
         })
         .collect();
+    let list = |names: &[String]| {
+        let names: Vec<_> = names.iter().map(|name| ui::js(name)).collect();
+        format!("[{}]", names.join(","))
+    };
+    let params: Vec<_> = mapper
+        .params()
+        .iter()
+        .zip(&wires)
+        .map(|(p, (wire, _))| {
+            format!(
+                "{{\"name\":{},\"min\":{},\"max\":{},\"value\":{},\"wired\":{}}}",
+                ui::js(&p.name),
+                p.min,
+                p.max,
+                p.value,
+                wire.is_some()
+            )
+        })
+        .collect();
+    let groups: Vec<_> = profile
+        .groups()
+        .iter()
+        .map(|g| {
+            format!(
+                "{{\"name\":{},\"encoding\":\"{:?}\",\"channel\":{},\"number\":{},\"count\":{},\"along\":\"{:?}\"}}",
+                ui::js(&g.name),
+                g.encoding,
+                g.channel,
+                g.number,
+                g.count,
+                g.along
+            )
+        })
+        .collect();
+    let state = format!(
+        "{{\"device\":{},\"status\":\"{:?}\",\"port\":{},\"rig\":{},\"rate\":{},\"instrument\":{},\"instruments\":{},\"buses\":{},\"aux\":{},\"modes\":{},\"mode\":{},\"params\":[{}],\"groups\":[{}]}}",
+        ui::js(&profile.device.name),
+        profile.device.status,
+        ui::js(&port),
+        ui::js(&path),
+        rig.sample_rate(),
+        ui::js(&name),
+        list(rig.names(TargetKind::Instrument)),
+        list(rig.names(TargetKind::Bus)),
+        list(rig.names(TargetKind::Aux)),
+        list(mapper.modes()),
+        mapper.mode(),
+        params.join(","),
+        groups.join(",")
+    );
+    let captures = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/hardware/reloop-keypad-pro/captures"
+    );
+    let page = ui_port
+        .parse()
+        .map_err(|_| std::io::Error::other("not a port"))
+        .and_then(|ui_port| ui::serve(ui_port, state, captures.into()));
+    let page = match page {
+        Ok(page) => Some(page),
+        Err(err) => {
+            eprintln!("no debug page on port {ui_port}: {err}");
+            None
+        }
+    };
     println!(
         "{port} plays `{name}` of {path} at {} Hz, mode `{}`; Ctrl-C to stop",
         rig.sample_rate(),
         mapper.modes()[usize::from(mapper.mode())]
     );
+    if page.is_some() {
+        println!("debug page: http://127.0.0.1:{ui_port}");
+    }
+    // The page's meter: the peak of what the studio rendered.
+    let meter = page.clone();
+    std::thread::spawn(move || {
+        let mut frames = Vec::new();
+        loop {
+            std::thread::sleep(Duration::from_millis(60));
+            frames.clear();
+            tap.drain(&mut frames);
+            if let Some(page) = &meter {
+                page.level(frames.iter().fold(0.0, |peak: f32, s| peak.max(s.abs())));
+            }
+        }
+    });
 
     let mut framer = Framer::default();
     let mut bytes = [0_u8; 64];
@@ -228,94 +322,127 @@ fn main() -> ExitCode {
             let Ok(message) = Message::parse(&raw[..len]) else {
                 continue;
             };
+            // Pressure does nothing yet, and a held pad sends a flood of it.
+            if matches!(
+                message,
+                Message::PolyPressure { .. } | Message::ChannelPressure { .. }
+            ) {
+                continue;
+            }
             let target = Target::Instrument(keys);
+            // What the page is told of this message: JSON members.
+            let mut trace = format!("\"raw\":{:?}", &raw[..len]);
             let event = if let Some(control) = profile.decode(&message) {
                 // A control of the surface: the mapping says what it does.
-                match mapper.handle(&control) {
+                let id = control.control();
+                let _ = write!(
+                    trace,
+                    ",\"group\":{},\"index\":{},\"control\":{}",
+                    ui::js(&profile.group_of(id).name),
+                    id.index,
+                    ui::js(&format!("{control:?}"))
+                );
+                let command = mapper.handle(&control);
+                if let Some(command) = command {
+                    let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));
+                }
+                match command {
                     Some(Command::Trigger { slot, velocity }) if !kit.is_empty() => {
                         let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
-                        LiveEvent::NoteOn {
+                        Some(LiveEvent::NoteOn {
                             instrument,
                             pitch,
                             velocity,
-                        }
+                        })
                     }
                     Some(Command::Release { slot }) if !kit.is_empty() => {
                         let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
-                        LiveEvent::NoteOff { instrument, pitch }
+                        Some(LiveEvent::NoteOff { instrument, pitch })
                     }
                     Some(Command::SetParam { param, value }) => {
                         let (wire, told) = &mut wires[usize::from(param.0)];
+                        let name = &mapper.params()[usize::from(param.0)].name;
+                        let _ = write!(trace, ",\"param\":{},\"value\":{value}", ui::js(name));
                         match *wire {
-                            Some(Wire::Set(target, param)) => LiveEvent::Set {
+                            Some(Wire::Set(target, param)) => Some(LiveEvent::Set {
                                 target,
                                 param,
                                 value,
-                            },
-                            Some(Wire::Send(from, aux)) => LiveEvent::SetSend {
+                            }),
+                            Some(Wire::Send(from, aux)) => Some(LiveEvent::SetSend {
                                 from,
                                 aux,
                                 db: value,
-                            },
+                            }),
                             None => {
                                 if !std::mem::replace(told, true) {
-                                    let name = &mapper.params()[usize::from(param.0)].name;
                                     println!("`{name}` has no place in the engine yet");
                                 }
-                                continue;
+                                None
                             }
                         }
                     }
                     Some(Command::Mode { mode }) => {
                         println!("mode `{}`", mapper.modes()[usize::from(mode)]);
-                        continue;
+                        let _ = write!(trace, ",\"mode\":{mode}");
+                        None
                     }
                     Some(Command::Invoke { action }) => {
                         let name = &mapper.actions()[usize::from(action.0)];
                         println!("`{name}` is not written yet");
-                        continue;
+                        let _ = write!(trace, ",\"action\":{}", ui::js(name));
+                        None
                     }
-                    _ => continue,
+                    _ => None,
                 }
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.
                 match message {
-                    Message::NoteOn { note, velocity, .. } if velocity > 0 => LiveEvent::NoteOn {
-                        instrument: keys,
-                        pitch: f32::from(note),
-                        velocity,
-                    },
-                    Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
-                        LiveEvent::NoteOff {
+                    Message::NoteOn { note, velocity, .. } if velocity > 0 => {
+                        Some(LiveEvent::NoteOn {
                             instrument: keys,
                             pitch: f32::from(note),
-                        }
+                            velocity,
+                        })
+                    }
+                    Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
+                        Some(LiveEvent::NoteOff {
+                            instrument: keys,
+                            pitch: f32::from(note),
+                        })
                     }
                     // The modulation wheel opens the filter three octaves.
                     Message::ControlChange {
                         controller: 1,
                         value,
                         ..
-                    } => LiveEvent::Set {
+                    } => Some(LiveEvent::Set {
                         target,
                         param: Param::Cutoff,
                         value: 3.0 * f32::from(value) / 127.0,
-                    },
+                    }),
                     // The pitch wheel bends a tone each way.
-                    Message::PitchBend { value, .. } => LiveEvent::Set {
+                    Message::PitchBend { value, .. } => Some(LiveEvent::Set {
                         target,
                         param: Param::Pitch,
                         value: 200.0 * f32::from(value) / 8192.0,
-                    },
-                    Message::PolyPressure { .. } | Message::ChannelPressure { .. } => continue,
+                    }),
                     other => {
                         println!("not in the profile: {other:?}");
-                        continue;
+                        trace.push_str(",\"unknown\":true");
+                        None
                     }
                 }
             };
-            if rig.send(event).is_err() {
-                eprintln!("dropped an event: the queue is full");
+            if let Some(event) = event {
+                let _ = write!(trace, ",\"engine\":{}", ui::js(&format!("{event:?}")));
+                if rig.send(event).is_err() {
+                    eprintln!("dropped an event: the queue is full");
+                    trace.push_str(",\"dropped\":true");
+                }
+            }
+            if let Some(page) = &page {
+                page.emit(&format!("{{{trace}}}"));
             }
         }
     }
