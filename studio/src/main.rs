@@ -28,7 +28,7 @@
 
 mod ui;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use mstudio_control::event::{ControlEvent, ControlId};
-use mstudio_control::feedback::{Differ, Light, Motion, Surface};
+use mstudio_control::feedback::{Differ, Light, Meaning, Motion, Surface};
 use mstudio_control::mapping::{Command, Mapper, ParamId};
 use mstudio_control::midi::Message;
 use mstudio_control::profile::Profile;
@@ -57,6 +57,31 @@ const KIT: [(&str, f32); 8] = [
     ("kit_shaker", 60.0),
     ("kit_tom", 48.0),
 ];
+
+/// The scales the pads can play: a name, and the semitones of one octave.
+const SCALES: [(&str, &[u8]); 9] = [
+    ("chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    ("major", &[0, 2, 4, 5, 7, 9, 11]),
+    ("minor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("pentatonic", &[0, 2, 4, 7, 9]),
+    ("penta minor", &[0, 3, 5, 7, 10]),
+    ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("major blues", &[0, 2, 3, 4, 7, 9]),
+    ("minor blues", &[0, 3, 5, 6, 7, 10]),
+];
+const NOTES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+/// The lowest pad's note when the root is C: C3.
+const LOWEST: u8 = 48;
+
+/// The MIDI note of a step of a scale: step 0 is the root, and each run
+/// through the scale is an octave higher.
+fn pitch_of(scale: &[u8], root: u8, step: u16) -> f32 {
+    let (octave, degree) = (step / scale.len() as u16, usize::from(step) % scale.len());
+    f32::from(LOWEST + root) + 12.0 * f32::from(octave) + f32::from(scale[degree])
+}
 
 /// Whole channel messages out of a raw MIDI byte stream, which may use
 /// running status and carry real-time bytes anywhere.
@@ -107,6 +132,9 @@ enum Wire {
     /// so [`Mix`] turns them into bus gains.
     Mute(u8),
     Solo(u8),
+    /// Which scale the pads play, and from which note: the studio's own.
+    Scale,
+    Root,
 }
 
 /// The mixer's switches, and the gain each bus's fader asked for.
@@ -136,6 +164,7 @@ fn paint(
     mapper: &Mapper,
     held: &BTreeSet<ControlId>,
     wired: impl Fn(ParamId) -> bool,
+    tone: impl Fn(u16) -> Option<Meaning>,
 ) {
     surface.lights.clear();
     for lit in mapper.lights() {
@@ -143,13 +172,16 @@ fn paint(
             continue;
         }
         let down = held.contains(&lit.control);
+        // A pad that plays a step may have a light of its own (a root).
+        let meaning = lit.play.and_then(&tone).unwrap_or(lit.meaning);
         let light = Light {
             meaning: if down {
-                lit.pressed.unwrap_or(lit.meaning)
+                lit.pressed.unwrap_or(meaning)
             } else {
-                lit.meaning
+                meaning
             },
-            motion: Motion::Steady,
+            // A held control is steady: the hand is on it.
+            motion: if down { Motion::Steady } else { lit.motion },
             bright: down || lit.param.is_some(),
         };
         surface.lights.insert(lit.control, light);
@@ -161,6 +193,11 @@ fn paint(
 /// `<p>` a studio parameter or `send.<aux>`. `None` for a name the engine
 /// has nothing for (a transport, a pattern, a macro).
 fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) -> Option<Wire> {
+    match name {
+        "scale.type" => return Some(Wire::Scale),
+        "scale.root" => return Some(Wire::Root),
+        _ => {}
+    }
     let (head, mut rest) = name.split_once('.')?;
     let mut bus = None;
     let target = match head {
@@ -300,12 +337,41 @@ fn light(wanted: &[String]) -> Result<MidiOutputConnection, String> {
 /// How long the device is left alone after it is asked for its display.
 const SETTLE: Duration = Duration::from_millis(200);
 
-/// Asks the device for its display, if its profile says it must be asked.
-fn take_display(out: &mut Option<MidiOutputConnection>, profile: &Profile) {
-    if let (Some(out), Some(display)) = (out, &profile.display) {
-        if !display.enter.is_empty() {
-            let _ = out.send(&display.enter);
-        }
+/// The tempo a score sets first: its first `tempo <time> <beats a minute>`
+/// line.
+///
+/// shortcut: reads the rig's own file, so a tempo set in a file it
+/// includes is not seen, nor a later change; ask the engine when it can
+/// say its tempo.
+fn score_tempo(score: &str) -> Option<f32> {
+    score.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some("tempo")).then(|| words.nth(1)?.parse().ok())?
+    })
+}
+
+/// Taps further apart than this start a new count.
+const TAP_PAUSE: Duration = Duration::from_secs(2);
+
+/// The tempo tapped, in beats a minute: from the mean gap of the last
+/// taps, four gaps at most. `None` until there are two taps.
+fn tapped_tempo(taps: &[Instant]) -> Option<f32> {
+    let recent = &taps[taps.len().saturating_sub(5)..];
+    let (first, last) = (recent.first()?, recent.last()?);
+    let gaps = recent.len() - 1;
+    (gaps > 0).then(|| 60.0 * gaps as f32 / last.duration_since(*first).as_secs_f32())
+}
+
+/// What a device is told when the studio reaches it: that the host wants
+/// its display, if its profile says it must be asked, and the tempo, if it
+/// has a use for one.
+fn greet(out: &mut Option<MidiOutputConnection>, profile: &Profile, tempo: Option<f32>) {
+    let Some(out) = out else { return };
+    if let Some(display) = profile.display.as_ref().filter(|d| !d.enter.is_empty()) {
+        let _ = out.send(&display.enter);
+    }
+    if let Some(message) = tempo.and_then(|bpm| profile.tempo_message(bpm)) {
+        let _ = out.send(&message);
     }
 }
 
@@ -342,11 +408,13 @@ fn main() -> ExitCode {
     let mut name = "synth_sequence".to_owned();
     let mut port = None;
     let mut ui_port = "7878".to_owned();
+    let mut tempo_asked = String::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--instrument" => &mut name,
             "--ui" => &mut ui_port,
+            "--tempo" => &mut tempo_asked,
             "--port" => port.insert(String::new()),
             _ => {
                 path = arg;
@@ -355,13 +423,20 @@ fn main() -> ExitCode {
         };
         let Some(value) = args.next() else {
             eprintln!(
-                "usage: mstudio [--port <part of its name>] [--instrument <name>] [--ui <port>] [rig.score]"
+                "usage: mstudio [--port <part of its name>] [--instrument <name>] [--tempo <beats a minute>] [--ui <port>] [rig.score]"
             );
             return ExitCode::from(2);
         };
         *slot = value;
     }
     let profile = Profile::from_toml(PROFILE).expect("the shipped profile loads");
+    // The tempo the device is given, for its arpeggiator: the one asked
+    // for, or the rig's.
+    let mut tempo = tempo_asked.parse().ok().or_else(|| {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|score| score_tempo(&score))
+    });
     let mut mapper = Mapper::from_toml(MAPPING, &profile).expect("the shipped mapping fits it");
     // Where to listen: the port asked for, or the ones the profile names.
     let wanted = port.map_or_else(|| profile.device.inputs.clone(), |port| vec![port]);
@@ -509,7 +584,7 @@ fn main() -> ExitCode {
     let mut lights = light(&profile.device.outputs)
         .map_err(|err| eprintln!("no lights: {err}"))
         .ok();
-    take_display(&mut lights, &profile);
+    greet(&mut lights, &profile, tempo);
     let mut mix = Mix {
         gain: vec![0.0; buses],
         muted: vec![false; buses],
@@ -517,12 +592,29 @@ fn main() -> ExitCode {
     };
     let mut surface = Surface::default();
     let mut differ = Differ::new();
+    // The scale the pads play in the modes that bind them to `play`, its
+    // root, and the note each sounding step was started with.
+    let (mut scale, mut root) = (0_usize, 0_u8);
+    let mut sounding: HashMap<u16, f32> = HashMap::new();
+    // When TAP was last tapped, for the tempo.
+    let mut taps: Vec<Instant> = Vec::new();
     // The controls held down, for their pressed look.
     let mut held: BTreeSet<ControlId> = BTreeSet::new();
-    paint(&mut surface, &mapper, &held, |p| {
-        wires[usize::from(p.0)].0.is_some()
-    });
-    show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
+    paint(
+        &mut surface,
+        &mapper,
+        &held,
+        |p| wires[usize::from(p.0)].0.is_some(),
+        // The roots of the scale stand out.
+        |step| {
+            usize::from(step)
+                .is_multiple_of(SCALES[scale].1.len())
+                .then_some(Meaning::Selected)
+        },
+    );
+    // The lights are shown at the top of every turn of the loop, as they
+    // look at that moment: a light that blinks is timed here.
+    let started = Instant::now();
     // The display, apart from the lights: one row at a time, at the pace
     // the profile gives for the device.
     const TICK: Duration = Duration::from_millis(35);
@@ -568,6 +660,8 @@ fn main() -> ExitCode {
             }
             return ExitCode::SUCCESS;
         }
+        let now = surface.at(started.elapsed().as_millis() as u64);
+        show(&mut lights, &profile, &mut differ, &now, usize::MAX);
         let mode = &mapper.modes()[usize::from(mapper.mode())];
         screen.lines = vec![mode.clone(), name.clone(), moved.0.clone(), moved.1.clone()];
         if Instant::now() >= screen_at + row_every {
@@ -594,12 +688,11 @@ fn main() -> ExitCode {
                     port = name;
                     reading = Some(back);
                     lights = light(&profile.device.outputs).ok();
-                    take_display(&mut lights, &profile);
+                    greet(&mut lights, &profile, tempo);
                     screen_at = Instant::now() + SETTLE;
                     // The device forgot what it showed: tell it all again.
                     differ.invalidate();
                     screen_differ.invalidate();
-                    show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
                     eprintln!("{port}: the device is back");
                     if let Some(page) = &page {
                         page.emit("{\"device\":\"back\"}");
@@ -656,6 +749,23 @@ fn main() -> ExitCode {
                         let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
                         Some(LiveEvent::NoteOff { instrument, pitch })
                     }
+                    Some(Command::Play { step, velocity }) => {
+                        let pitch = pitch_of(SCALES[scale].1, root, step);
+                        sounding.insert(step, pitch);
+                        Some(LiveEvent::NoteOn {
+                            instrument: keys,
+                            pitch,
+                            velocity,
+                        })
+                    }
+                    // Released at the pitch it was started with, whatever
+                    // the scale has become since.
+                    Some(Command::Stop { step }) => {
+                        sounding.remove(&step).map(|pitch| LiveEvent::NoteOff {
+                            instrument: keys,
+                            pitch,
+                        })
+                    }
                     Some(Command::SetParam { param, value }) => {
                         let (wire, told) = &mut wires[usize::from(param.0)];
                         let name = &mapper.params()[usize::from(param.0)].name;
@@ -670,6 +780,17 @@ fn main() -> ExitCode {
                                     param: Param::Gain,
                                     value: mix.level(usize::from(bus)),
                                 })
+                            }
+                            Some(wire @ (Wire::Scale | Wire::Root)) => {
+                                match wire {
+                                    Wire::Scale => scale = (value as usize).min(SCALES.len() - 1),
+                                    _ => root = (value as u8).min(11),
+                                }
+                                moved = (
+                                    "scale".to_owned(),
+                                    format!("{} {}", NOTES[usize::from(root)], SCALES[scale].0),
+                                );
+                                None
                             }
                             Some(wire @ (Wire::Mute(bus) | Wire::Solo(bus))) => {
                                 let switches = match wire {
@@ -715,16 +836,42 @@ fn main() -> ExitCode {
                     }
                     Some(Command::Invoke { action }) => {
                         let name = &mapper.actions()[usize::from(action.0)];
-                        println!("`{name}` is not written yet");
                         let _ = write!(trace, ",\"action\":{}", ui::js(name));
+                        if name == "transport.tap" {
+                            // Tap tempo, for the device's arpeggiator.
+                            let now = Instant::now();
+                            if taps.last().is_some_and(|last| now - *last > TAP_PAUSE) {
+                                taps.clear();
+                            }
+                            taps.push(now);
+                            if let Some(bpm) = tapped_tempo(&taps) {
+                                tempo = Some(bpm);
+                                let told = profile.tempo_message(bpm);
+                                if let (Some(out), Some(message)) = (&mut lights, &told) {
+                                    let _ = out.send(message);
+                                }
+                                moved = ("tempo".to_owned(), format!("{bpm:.0}"));
+                                let _ = write!(trace, ",\"engine\":\"tempo {bpm:.0}\"");
+                            }
+                        } else {
+                            println!("`{name}` is not written yet");
+                        }
                         None
                     }
                     _ => None,
                 };
-                paint(&mut surface, &mapper, &held, |p| {
-                    wires[usize::from(p.0)].0.is_some()
-                });
-                show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
+                paint(
+                    &mut surface,
+                    &mapper,
+                    &held,
+                    |p| wires[usize::from(p.0)].0.is_some(),
+                    // The roots of the scale stand out.
+                    |step| {
+                        usize::from(step)
+                            .is_multiple_of(SCALES[scale].1.len())
+                            .then_some(Meaning::Selected)
+                    },
+                );
                 event
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.
@@ -818,6 +965,53 @@ mod tests {
         assert!(sink_is_bluetooth(headset));
         // The word alone, in a name someone chose, is not the transport.
         assert!(!sink_is_bluetooth("    node.description = \"not bluez\""));
+    }
+
+    #[test]
+    fn a_step_of_a_scale_is_a_note_an_octave_higher_each_time_round() {
+        let scale = |name: &str| SCALES.iter().find(|s| s.0 == name).unwrap().1;
+        let notes = |name, root, steps: std::ops::Range<u16>| {
+            steps
+                .map(|step| pitch_of(scale(name), root, step) as u8)
+                .collect::<Vec<_>>()
+        };
+        // C major from C3: the white keys, and C4 on the eighth pad.
+        assert_eq!(notes("major", 0, 0..8), [48, 50, 52, 53, 55, 57, 59, 60]);
+        // A minor pentatonic, five notes a turn.
+        assert_eq!(notes("penta minor", 9, 0..7), [57, 60, 62, 64, 67, 69, 72]);
+        // Sixteen chromatic pads are sixteen semitones.
+        assert_eq!(notes("chromatic", 0, 14..16), [62, 63]);
+    }
+
+    #[test]
+    fn a_scores_first_tempo_is_found() {
+        assert_eq!(
+            score_tempo("score 1\ntitle Rig\ntempo 0 114\nseed 1\n"),
+            Some(114.0)
+        );
+        assert_eq!(score_tempo("tempo 0 96.5\ntempo 8 120\n"), Some(96.5));
+        assert_eq!(score_tempo("# tempo 0 90\ntitle no tempo\n"), None);
+        assert_eq!(score_tempo("tempo\n"), None);
+    }
+
+    #[test]
+    fn regular_taps_give_their_tempo_and_one_tap_gives_none() {
+        let start = Instant::now();
+        let at = |ms: &[u64]| -> Vec<Instant> {
+            ms.iter()
+                .map(|ms| start + Duration::from_millis(*ms))
+                .collect()
+        };
+        assert_eq!(tapped_tempo(&at(&[0])), None);
+        assert_eq!(tapped_tempo(&[]), None);
+        // Half a second apart is 120; three taps a second apart, 60.
+        assert_eq!(tapped_tempo(&at(&[0, 500])), Some(120.0));
+        assert_eq!(tapped_tempo(&at(&[0, 1000, 2000])), Some(60.0));
+        // Only the last four gaps count: an old, slow start is forgotten.
+        assert_eq!(
+            tapped_tempo(&at(&[0, 1900, 2400, 2900, 3400, 3900])),
+            Some(120.0)
+        );
     }
 
     #[test]

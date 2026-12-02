@@ -377,3 +377,101 @@ fn a_binding_lights_its_control_and_a_toggle_only_while_it_is_on() {
     // And the pads, which the mixer does not bind, are dark there.
     assert!(lit(&mapper, "pad", 5).is_none());
 }
+
+#[test]
+fn an_encoder_pushed_down_turns_faster_and_resets_with_shift() {
+    let (mock, mut mapper) = setup();
+    let value = |command| match command {
+        Some(Command::SetParam { value, .. }) => value,
+        other => panic!("not a parameter: {other:?}"),
+    };
+    // Encoder 1 of the instrument mode is the pitch, 10 cents a step.
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.turn("encoder", 0, 1))),
+        10.0
+    );
+    // Pushed down, a step is four times as large; let go, it is not.
+    assert_eq!(
+        play(&mock, &mut mapper, mock.press("encoder_push", 0, 127)),
+        None
+    );
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.turn("encoder", 0, 1))),
+        50.0
+    );
+    // Another encoder's push does not speed this one up.
+    play(&mock, &mut mapper, mock.release("encoder_push", 0));
+    play(&mock, &mut mapper, mock.press("encoder_push", 1, 127));
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.turn("encoder", 0, 1))),
+        60.0
+    );
+    play(&mock, &mut mapper, mock.release("encoder_push", 1));
+    // With shift held, the push puts the pitch back where it started.
+    play(&mock, &mut mapper, mock.press("shift", 0, 127));
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.press("encoder_push", 0, 127))),
+        0.0
+    );
+    play(&mock, &mut mapper, mock.release("encoder_push", 0));
+    play(&mock, &mut mapper, mock.release("shift", 0));
+    assert_eq!(
+        value(play(&mock, &mut mapper, mock.turn("encoder", 0, 1))),
+        10.0
+    );
+}
+
+#[test]
+fn in_the_design_mode_the_pads_play_steps_and_the_knob_picks_the_scale() {
+    let (mock, mut mapper) = setup();
+    play(&mock, &mut mapper, mock.press("strip_bank", 2, 127));
+    assert_eq!(mapper.modes()[usize::from(mapper.mode())], "design");
+    assert_eq!(
+        play(&mock, &mut mapper, mock.press("pad", 3, 90)),
+        Some(Command::Play {
+            step: 3,
+            velocity: 90
+        })
+    );
+    assert_eq!(
+        play(&mock, &mut mapper, mock.release("pad", 3)),
+        Some(Command::Stop { step: 3 })
+    );
+    let p = mock.profile();
+    let pad = p.control("pad", 3).unwrap();
+    let lit = mapper.lights().find(|l| l.control == pad).unwrap();
+    assert_eq!(lit.play, Some(3));
+    // The navigation knob steps the scale, and shifted, the root.
+    let scale = mapper.param("scale.type").unwrap();
+    let root = mapper.param("scale.root").unwrap();
+    assert_eq!(
+        play(&mock, &mut mapper, mock.turn("nav", 0, 1)),
+        Some(Command::SetParam {
+            param: scale,
+            value: 1.0
+        })
+    );
+    assert_eq!(
+        play(&mock, &mut mapper, mock.turn("nav_shifted", 0, 1)),
+        Some(Command::SetParam {
+            param: root,
+            value: 1.0
+        })
+    );
+}
+
+#[test]
+fn the_tempo_goes_to_the_device_on_two_seven_bit_bytes() {
+    let (mock, _) = setup();
+    let p = mock.profile();
+    let message = |bpm| p.tempo_message(bpm).unwrap();
+    assert_eq!(
+        message(114.0),
+        [0xF0, 0x26, 0x4A, 0x16, 0x03, 0, 114, 0, 0xF7]
+    );
+    // 300 is 2 * 128 + 44; a fraction is rounded.
+    assert_eq!(message(299.6)[5..7], [2, 44]);
+    // Held to what the device takes.
+    assert_eq!(message(5.0)[5..7], [0, 20]);
+    assert_eq!(message(999.0)[5..7], [3, 96]);
+}

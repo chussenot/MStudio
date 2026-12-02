@@ -6,12 +6,12 @@
 //! owns the one piece of state a mapping needs: the current value of every
 //! parameter an endless encoder or a toggle moves.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
 use crate::event::{ControlEvent, ControlId};
-use crate::feedback::Meaning;
+use crate::feedback::{Meaning, Motion};
 use crate::profile::{Encoding, Profile};
 
 /// A parameter of the application, by its place in [`Mapper::params`].
@@ -40,6 +40,15 @@ pub enum Command {
     Release {
         slot: u16,
     },
+    /// Sound step `step` of whatever the application plays in steps (a
+    /// scale): the lowest is 0.
+    Play {
+        step: u16,
+        velocity: u8,
+    },
+    Stop {
+        step: u16,
+    },
     /// A parameter's new value, in its own unit.
     SetParam {
         param: ParamId,
@@ -59,6 +68,9 @@ pub enum Command {
 pub enum Action {
     /// Pads and keys: press, squeeze and release a slot.
     Trigger,
+    /// Pads and keys: play a step, the control's place in its group
+    /// counted from `slot`.
+    Play,
     /// A fader or knob with ends: its position is the value.
     Set,
     /// An endless encoder: each step moves the value by `step`.
@@ -99,6 +111,9 @@ impl Look {
     }
 }
 
+/// A binding's light, its look while held, and how it moves.
+type Lighting = (Look, Option<Look>, Motion);
+
 /// A control the current mode lights.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lit {
@@ -106,6 +121,10 @@ pub struct Lit {
     pub meaning: Meaning,
     /// What it shows while it is held, if not the same light brighter.
     pub pressed: Option<Meaning>,
+    /// Steady, or blinking slowly or fast.
+    pub motion: Motion,
+    /// The step it plays, for a control bound to `play`.
+    pub play: Option<u16>,
     /// A toggle's parameter: the light is the switch's, on while it is.
     pub param: Option<ParamId>,
     /// Whether it is lit now: a toggle that is on, or anything else.
@@ -136,11 +155,25 @@ pub struct Bind {
     pub step: Option<f32>,
     /// Where the value starts; `min` without it.
     pub default: Option<f32>,
+    /// `nudge`: a control of the profile, at the same place in its group,
+    /// that makes each step `fast` times larger while it is held (an
+    /// encoder's own push button).
+    pub fast_while: Option<String>,
+    /// How many times larger; 4 without it.
+    pub fast: Option<f32>,
+    /// `nudge`: a control, at the same place in its group, that puts the
+    /// parameter back to its default when pressed with the mapping's
+    /// `shift` held.
+    pub reset_on: Option<String>,
     /// The control's light in this mode; without it the control is dark.
     /// A toggle's is lit while the toggle is on.
     pub light: Option<Look>,
     /// The light while the control is held; without it, `light` brighter.
     pub pressed: Option<Look>,
+    /// How the light moves: `steady` without it, `pulse` for a slow blink,
+    /// `blink` for a fast one.
+    #[serde(default)]
+    pub motion: Motion,
     /// `set` and `nudge`: the control works the other way round. A fader
     /// at the top gives `min`; an encoder turned clockwise goes down.
     #[serde(default)]
@@ -165,6 +198,8 @@ struct File {
     /// The device this mapping is for: must be the profile's name.
     device: String,
     start_mode: String,
+    /// The control that is held to reach a second layer, if any.
+    shift: Option<String>,
     /// Bindings that hold in every mode, unless the mode rebinds the control.
     #[serde(default)]
     global: Vec<Bind>,
@@ -178,16 +213,37 @@ pub struct Param {
     pub min: f32,
     pub max: f32,
     pub value: f32,
+    /// Where it started, and returns to when reset.
+    pub default: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Bound {
-    Trigger { slot: u16 },
-    Set { param: ParamId, reversed: bool },
-    Nudge { param: ParamId, step: f32 },
-    Toggle { param: ParamId },
-    Invoke { action: ActionId },
-    Mode { mode: u8 },
+    Trigger {
+        slot: u16,
+    },
+    Play {
+        step: u16,
+    },
+    Set {
+        param: ParamId,
+        reversed: bool,
+    },
+    Nudge {
+        param: ParamId,
+        step: f32,
+        /// The control that, held, multiplies the step by this much.
+        fast: Option<(ControlId, f32)>,
+    },
+    Toggle {
+        param: ParamId,
+    },
+    Invoke {
+        action: ActionId,
+    },
+    Mode {
+        mode: u8,
+    },
 }
 
 #[derive(Debug)]
@@ -218,7 +274,13 @@ pub struct Mapper {
     /// `binds[mode]`, the mode's own over the global ones.
     binds: Vec<HashMap<ControlId, Bound>>,
     /// `looks[mode]`: the light of each control that has one.
-    looks: Vec<HashMap<ControlId, (Look, Option<Look>)>>,
+    looks: Vec<HashMap<ControlId, Lighting>>,
+    /// `resets[mode]`: the controls that, pressed with `shift` held, put a
+    /// parameter back to its default.
+    resets: Vec<HashMap<ControlId, ParamId>>,
+    shift: Option<ControlId>,
+    /// The controls held down now.
+    held: HashSet<ControlId>,
 }
 
 impl Mapper {
@@ -246,12 +308,21 @@ impl Mapper {
         let mut actions: Vec<String> = Vec::new();
         let mut binds = Vec::new();
         let mut looks = Vec::new();
+        let mut resets = Vec::new();
+        let shift = match &file.shift {
+            Some(name) => match profile.control(name, 0) {
+                Some(control) => Some(control),
+                None => return err(format!("shift: `{name}` is not a control")),
+            },
+            None => None,
+        };
         for (mi, mode) in file.mode.iter().enumerate() {
             if modes[..mi].contains(&mode.name) {
                 return err(format!("mode `{}` is declared twice", mode.name));
             }
             let mut table: HashMap<ControlId, Bound> = HashMap::new();
-            let mut lit: HashMap<ControlId, (Look, Option<Look>)> = HashMap::new();
+            let mut lit: HashMap<ControlId, Lighting> = HashMap::new();
+            let mut reset: HashMap<ControlId, ParamId> = HashMap::new();
             // Global first, then the mode's own, which may replace them;
             // within one layer a control is bound once.
             for (layer, list) in [("global", &file.global), (mode.name.as_str(), &mode.bind)] {
@@ -267,6 +338,9 @@ impl Mapper {
                     let group = profile.group_of(first);
                     let fits = match bind.action {
                         Action::Trigger => {
+                            matches!(group.encoding, Encoding::Note | Encoding::Button)
+                        }
+                        Action::Play => {
                             matches!(group.encoding, Encoding::Note | Encoding::Button)
                         }
                         Action::Set => group.encoding == Encoding::Absolute,
@@ -287,7 +361,8 @@ impl Mapper {
                             bind.action, group.encoding
                         ));
                     }
-                    if bind.action != Action::Trigger && bind.target.is_empty() {
+                    let aimless = matches!(bind.action, Action::Trigger | Action::Play);
+                    if !aimless && bind.target.is_empty() {
                         return err(format!("{wher} needs a target"));
                     }
                     if bind.min >= bind.max {
@@ -327,12 +402,16 @@ impl Mapper {
                                 min: bind.min,
                                 max: bind.max,
                                 value,
+                                default: value,
                             });
                             Ok(ParamId((params.len() - 1) as u16))
                         };
                         let bound = match bind.action {
                             Action::Trigger => Bound::Trigger {
                                 slot: bind.slot + u16::from(index),
+                            },
+                            Action::Play => Bound::Play {
+                                step: bind.slot + u16::from(index),
                             },
                             Action::Set => Bound::Set {
                                 param: param(&mut params)?,
@@ -341,10 +420,24 @@ impl Mapper {
                             Action::Nudge => {
                                 let step = bind.step.unwrap_or((bind.max - bind.min) / 127.0)
                                     * if bind.reversed { -1.0 } else { 1.0 };
-                                Bound::Nudge {
-                                    param: param(&mut params)?,
-                                    step,
+                                // A helper control sits at the same place in
+                                // its own group as this one does in its.
+                                let beside = |name: &Option<String>| match name {
+                                    Some(name) => match profile.control(name, index) {
+                                        Some(control) => Ok(Some(control)),
+                                        None => Err(MappingError::Bind(format!(
+                                            "{wher}: `{name}` has no control {index}"
+                                        ))),
+                                    },
+                                    None => Ok(None),
+                                };
+                                let param = param(&mut params)?;
+                                if let Some(control) = beside(&bind.reset_on)? {
+                                    reset.insert(control, param);
                                 }
+                                let fast = beside(&bind.fast_while)?
+                                    .map(|control| (control, bind.fast.unwrap_or(4.0)));
+                                Bound::Nudge { param, step, fast }
                             }
                             Action::Toggle => Bound::Toggle {
                                 param: param(&mut params)?,
@@ -368,7 +461,7 @@ impl Mapper {
                         table.insert(control, bound);
                         // A mode's binding replaces a global one's light too.
                         match bind.light {
-                            Some(look) => lit.insert(control, (look, bind.pressed)),
+                            Some(look) => lit.insert(control, (look, bind.pressed, bind.motion)),
                             None => lit.remove(&control),
                         };
                     }
@@ -376,6 +469,7 @@ impl Mapper {
             }
             binds.push(table);
             looks.push(lit);
+            resets.push(reset);
         }
         Ok(Mapper {
             modes,
@@ -384,13 +478,37 @@ impl Mapper {
             actions,
             binds,
             looks,
+            resets,
+            shift,
+            held: HashSet::new(),
         })
     }
 
     /// The command an event is in the current mode, or `None` for a
     /// control this mode leaves alone. No allocation.
     pub fn handle(&mut self, event: &ControlEvent) -> Option<Command> {
-        let bound = *self.binds[usize::from(self.mode)].get(&event.control())?;
+        let control = event.control();
+        match event {
+            ControlEvent::Pressed { .. } => {
+                self.held.insert(control);
+                // With shift held, a reset control puts its parameter back.
+                let shifted = self.shift.is_some_and(|shift| self.held.contains(&shift));
+                let reset = self.resets[usize::from(self.mode)].get(&control);
+                if let Some(&param) = reset.filter(|_| shifted) {
+                    let p = &mut self.params[usize::from(param.0)];
+                    p.value = p.default;
+                    return Some(Command::SetParam {
+                        param,
+                        value: p.value,
+                    });
+                }
+            }
+            ControlEvent::Released { .. } => {
+                self.held.remove(&control);
+            }
+            _ => {}
+        }
+        let bound = *self.binds[usize::from(self.mode)].get(&control)?;
         match (bound, *event) {
             (Bound::Trigger { slot }, ControlEvent::Pressed { velocity, .. }) => {
                 Some(Command::Trigger { slot, velocity })
@@ -401,6 +519,10 @@ impl Mapper {
             (Bound::Trigger { slot }, ControlEvent::Released { .. }) => {
                 Some(Command::Release { slot })
             }
+            (Bound::Play { step }, ControlEvent::Pressed { velocity, .. }) => {
+                Some(Command::Play { step, velocity })
+            }
+            (Bound::Play { step }, ControlEvent::Released { .. }) => Some(Command::Stop { step }),
             (Bound::Set { param, reversed }, ControlEvent::Absolute { value, .. }) => {
                 let p = &mut self.params[usize::from(param.0)];
                 let at = if reversed {
@@ -414,7 +536,11 @@ impl Mapper {
                     value: p.value,
                 })
             }
-            (Bound::Nudge { param, step }, ControlEvent::Relative { delta, .. }) => {
+            (Bound::Nudge { param, step, fast }, ControlEvent::Relative { delta, .. }) => {
+                let step = match fast {
+                    Some((held, times)) if self.held.contains(&held) => step * times,
+                    _ => step,
+                };
                 let p = &mut self.params[usize::from(param.0)];
                 let next = (p.value + step * f32::from(delta)).clamp(p.min, p.max);
                 // At an end stop, turning further says nothing.
@@ -449,7 +575,7 @@ impl Mapper {
         let mode = usize::from(self.mode);
         self.looks[mode]
             .iter()
-            .map(move |(&control, &(look, pressed))| {
+            .map(move |(&control, &(look, pressed, motion))| {
                 let param = match self.binds[mode].get(&control) {
                     Some(Bound::Toggle { param }) => Some(*param),
                     _ => None,
@@ -462,6 +588,11 @@ impl Mapper {
                     control,
                     meaning: look.meaning(control),
                     pressed: pressed.map(|look| look.meaning(control)),
+                    motion,
+                    play: match self.binds[mode].get(&control) {
+                        Some(Bound::Play { step }) => Some(*step),
+                        _ => None,
+                    },
                     param,
                     on,
                 }

@@ -33,14 +33,34 @@ pub enum Meaning {
     Tint(u8),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Motion {
     #[default]
     Steady,
-    /// Follows playback.
+    /// Follows playback: a slow blink.
     Pulse,
-    /// Waits for something.
+    /// Waits for something: a fast blink.
     Blink,
+}
+
+impl Motion {
+    /// How long the light is on, then off, in milliseconds; `None` for a
+    /// steady one. The host times it: a device only shows what it is sent.
+    pub fn half_period_ms(self) -> Option<u64> {
+        match self {
+            Motion::Steady => None,
+            Motion::Pulse => Some(400),
+            Motion::Blink => Some(120),
+        }
+    }
+
+    /// Whether the light shows at `elapsed_ms`: always for a steady one,
+    /// the first half of each period for the others.
+    pub fn shows_at(self, elapsed_ms: u64) -> bool {
+        self.half_period_ms()
+            .is_none_or(|half| (elapsed_ms / half).is_multiple_of(2))
+    }
 }
 
 /// One light.
@@ -50,6 +70,23 @@ pub struct Light {
     pub motion: Motion,
     /// Dim when false: "there is something here", against "this is it".
     pub bright: bool,
+}
+
+impl Surface {
+    /// The surface as it looks at `elapsed_ms`: the lights that blink are
+    /// absent in the dark half of their period. Flush this on a tick to
+    /// make them blink.
+    pub fn at(&self, elapsed_ms: u64) -> Surface {
+        Surface {
+            lights: self
+                .lights
+                .iter()
+                .filter(|(_, light)| light.motion.shows_at(elapsed_ms))
+                .map(|(control, light)| (*control, *light))
+                .collect(),
+            lines: self.lines.clone(),
+        }
+    }
 }
 
 /// Everything the surface shows.
@@ -156,6 +193,25 @@ mod tests {
         let mut ops = Vec::new();
         let owed = d.flush(want, budget, |op| ops.push(op));
         (ops, owed)
+    }
+
+    #[test]
+    fn a_blinking_light_is_there_half_the_time_and_a_steady_one_always() {
+        let mut s = Surface::default();
+        let lit = |motion| Light {
+            meaning: Meaning::Playing,
+            motion,
+            bright: true,
+        };
+        s.lights.insert(pad(0), lit(Motion::Steady));
+        s.lights.insert(pad(1), lit(Motion::Pulse));
+        s.lights.insert(pad(2), lit(Motion::Blink));
+        let shown = |ms| s.at(ms).lights.keys().map(|c| c.index).collect::<Vec<_>>();
+        assert_eq!(shown(0), [0, 1, 2]);
+        assert_eq!(shown(130), [0, 1]); // the fast one is in its dark half
+        assert_eq!(shown(250), [0, 1, 2]);
+        assert_eq!(shown(410), [0]); // the slow one too, the fast one as well
+        assert_eq!(shown(850), [0, 1]);
     }
 
     fn surface() -> Surface {
