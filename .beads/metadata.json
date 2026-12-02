@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "MStudio",
+  "project_id": "954a5a96-2a5f-42d6-b305-d59266efb552"
+}
