@@ -26,10 +26,10 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 
 ```sh
 mise run          # fetch and build the engine at its pinned commit, compose, render
-mise run check    # per-section measurements (needs numpy)
+mise run check    # per-section measurements (uv brings numpy)
 ```
 
-Needs `mise`, `git`, `cargo`, a C compiler, `python3` and, for the MP3, `ffmpeg`.
+Needs `mise` (which installs Rust and uv), `git`, a C compiler, `python3` and, for the MP3, `ffmpeg`.
 The engine is pinned in `mise.toml` (`SONOMORPH_REV`). A render is
 deterministic on one machine: the same score gives the same bytes.
 

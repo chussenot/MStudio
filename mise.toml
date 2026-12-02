@@ -2,13 +2,14 @@
 # that plays it from a control surface.
 #
 #   mise run            compose and render every deliverable of Filament
-#   mise run check      measure the render against the form (needs numpy)
+#   mise run check      measure the render against the form
 #   mise run clean
 #   mise run control    test the control-surface crate and the studio
 #   mise run play       play the live rig from the Reloop Keypad Pro
 
 [tools]
 rust = "latest"
+uv = "latest"
 
 [env]
 # The engine is not vendored: it is fetched at this commit and built once
@@ -20,7 +21,8 @@ SONOMORPH_REV = "4406271e35cf11d2c1670f6a72948e7bb6757f14"
 depends = ["render"]
 
 # Runs every time: git and cargo do nothing when the pin has not moved, and
-# then leave the renderer's date alone, so `render` is not redone.
+# then leave the renderer's date alone, so `render` is not redone. (mise
+# counts this file as a source of every task: editing it renders once more.)
 [tasks.engine]
 description = "Fetch the engine at its pinned commit and build its renderer"
 run = [
@@ -52,9 +54,9 @@ run = [
 ]
 
 [tasks.check]
-description = "Measure the render against the form (needs numpy)"
+description = "Measure the render against the form (uv brings numpy)"
 depends = ["render"]
-run = "python3 tools/analyze.py renders/filament.wav --bars 8"
+run = "uv run --with numpy tools/analyze.py renders/filament.wav --bars 8"
 
 [tasks.clean]
 description = "Remove the working WAV"
