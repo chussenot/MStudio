@@ -57,6 +57,16 @@ enter = [0xF0, 0x26, 0x4A, 0x16, 0x01, 0x01, 0xF7]
 leave = [0xF0, 0x26, 0x4A, 0x16, 0x01, 0x00, 0xF7]
 
 # ---------------------------------------------------------------- pads
+# The device's arpeggiator runs at its own tempo unless the host gives it
+# one, with `F0 26 4A 16 03 <tempo, high bits> <low bits> 00 F7`, 20 to 480
+# (PROTOCOL.md §3.1). It sets a tempo; it is not a clock.
+# Seen on the device 2026-12-03: 60 slows its arpeggiator, a tapped tempo
+# changes it.
+[tempo]
+frame = [0xF0, 0x26, 0x4A, 0x16, 0x03]
+min = 20
+max = 480
+
 [[control]]
 name = "pad"
 encoding = "note"
@@ -146,7 +156,7 @@ count = 8
 along = "channel"
 banks = 4
 bank_step = 8
-source = "B only (pan knob press)."
+source = "B only (pan knob press). Seen on the device 2026-12-03: held while the encoder turns, and pressed with SHIFT."
 
 [[control]]
 name = "fader"
@@ -265,6 +275,76 @@ number = 114
 source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up."
 
 [[control]]
+name = "grid_back"
+encoding = "button"
+channel = 2
+number = 89
+source = "B `Assignment` (SHIFT + zoom out: moves the playhead back). Not seen on the device."
+
+[[control]]
+name = "grid_forward"
+encoding = "button"
+channel = 2
+number = 91
+source = "B `Assignment` (SHIFT + zoom in: moves the playhead forward). Not seen on the device."
+
+[[control]]
+name = "previous_marker"
+encoding = "button"
+channel = 2
+number = 93
+source = "B `Assignment` (SHIFT + AUTOMATE). Not seen on the device."
+
+[[control]]
+name = "next_marker"
+encoding = "button"
+channel = 2
+number = 95
+source = "B `Assignment` (SHIFT + METR). Not seen on the device."
+
+[[control]]
+name = "view"
+encoding = "button"
+channel = 2
+number = 97
+source = "B `Assignment` (SHIFT + SCENE: steps the panel layout). Not seen on the device."
+
+[[control]]
+name = "set_marker"
+encoding = "button"
+channel = 2
+number = 99
+source = "B `Assignment` (SHIFT + TAP). Not seen on the device."
+
+[[control]]
+name = "custom_shifted"
+encoding = "button"
+channel = 2
+number = 106
+source = "B `Assignment` (SHIFT + CLIP LAUNCHER). Not seen on the device."
+
+[[control]]
+name = "pad_grid_down"
+encoding = "button"
+channel = 2
+number = 113
+source = "B `Assignment` (SHIFT + OCT down: the previous grid of pads). Not seen on the device."
+
+[[control]]
+name = "pad_grid_up"
+encoding = "button"
+channel = 2
+number = 115
+source = "B `Assignment` (SHIFT + OCT up: the next grid of pads). Not seen on the device."
+
+[[control]]
+name = "shift_reset"
+encoding = "button"
+channel = 2
+number = 116
+source = "B `Assignment` (SHIFT + RESET). Not seen on the device."
+
+[[control]]
 name = "strip_bank"
 encoding = "button"
 channel = 2
@@ -288,7 +368,7 @@ channel = 2
 number = 121
 up = 1
 down = 127
-source = "B+R. Same doubt as nav."
+source = "B+R. Same doubt as nav. Seen on the device 2026-12-03, both ways."
 
 [[control]]
 name = "nav_push"

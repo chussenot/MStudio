@@ -124,6 +124,17 @@ add({id:'nav_shifted:0', on:'nav:0', label:'SHIFT + navigation knob', how:'shift
  ['pad_cc:0',421,22,'cc','CC'], ['custom:0',449,22,'clip','CLIP LAUNCH'], ['arp:0',506,22,'arp','ARP'], ['x:sus',534,22,'sus','SUS'],
  ['velocity:0',562,22,'vel','VEL'], ['octave_down:0',591,28,'oct−','OCT down'], ['octave_up:0',624,28,'oct+','OCT up']]
   .forEach(([id, x, w, t, label]) => add({id, shape:'btn', x, y:316, w, h:20, t, label:`${label} button`, how:'press'}));
+// The shifted layer of the buttons outside the strips.
+add({id:'grid_back:0', on:'zoom_out:0', label:'SHIFT + Zoom out', how:'shift'});
+add({id:'grid_forward:0', on:'zoom_in:0', label:'SHIFT + Zoom in', how:'shift'});
+add({id:'previous_marker:0', on:'automation:0', label:'SHIFT + Automate', how:'shift'});
+add({id:'next_marker:0', on:'metronome:0', label:'SHIFT + Metronome', how:'shift'});
+add({id:'view:0', on:'strip_bank:0', label:'SHIFT + Scene', how:'shift'});
+add({id:'set_marker:0', on:'tap:0', label:'SHIFT + Tap', how:'shift'});
+add({id:'custom_shifted:0', on:'custom:0', label:'SHIFT + CLIP LAUNCH', how:'shift'});
+add({id:'pad_grid_down:0', on:'octave_down:0', label:'SHIFT + OCT down', how:'shift'});
+add({id:'pad_grid_up:0', on:'octave_up:0', label:'SHIFT + OCT up', how:'shift'});
+add({id:'shift_reset:0', on:'x:reset', label:'SHIFT + RESET', how:'shift'});
 for (let n = 0; n < 16; n++)
   add({id:`pad:${n}`, shape:'pad', x:158 + 64.5 * (n % 8), y:n < 8 ? 192 : 251, w:46, h:46, t:n + 1, label:`Pad ${n + 1}`, how:'hit'});
 add({id:'x:pitch', shape:'btn', x:80, y:398, w:16, h:56, t:'', label:'Pitch wheel (left wheel)', how:'wheel'});

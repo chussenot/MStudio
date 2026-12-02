@@ -150,12 +150,27 @@ pub struct Display {
     pub leave: Vec<u8>,
 }
 
+/// How the device is told the host's tempo, for one that has a clock of
+/// its own to set (an arpeggiator): one SysEx, `frame`, the tempo in beats
+/// a minute on two seven-bit bytes (the high one first), a zero and the
+/// closing `F7`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tempo {
+    /// From the opening `F0` to the byte before the tempo.
+    pub frame: Vec<u8>,
+    /// The least and the most the device takes, in beats a minute.
+    pub min: u16,
+    pub max: u16,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     device: Device,
     lights: Option<Lights>,
     display: Option<Display>,
+    tempo: Option<Tempo>,
     #[serde(rename = "control")]
     groups: Vec<Group>,
 }
@@ -173,6 +188,7 @@ pub struct Profile {
     /// `None` for a device with no lights the host can set.
     pub lights: Option<Lights>,
     pub display: Option<Display>,
+    pub tempo: Option<Tempo>,
     groups: Vec<Group>,
     table: HashMap<(Kind, u8, u8), ControlId>,
 }
@@ -274,7 +290,16 @@ impl Profile {
                 ));
             }
         }
+        if let Some(t) = &file.tempo {
+            let framed = t.frame.first() == Some(&0xF0) && seven_bits(&t.frame[1..]);
+            if !framed || t.min > t.max || t.max >= 1 << 14 {
+                return Err(ProfileError::Group(
+                    "tempo: `frame` is a SysEx start, and `min` to `max` fits fourteen bits".into(),
+                ));
+            }
+        }
         Ok(Profile {
+            tempo: file.tempo,
             device: file.device,
             lights: file.lights,
             display: file.display,
@@ -343,6 +368,18 @@ impl Profile {
         for bank in 0..g.banks {
             send(&[status | (channel - 1), number + bank * g.bank_step, value]);
         }
+    }
+
+    /// The message that tells the device a tempo, held to what it takes;
+    /// `None` for a device that is not told.
+    pub fn tempo_message(&self, beats_a_minute: f32) -> Option<Vec<u8>> {
+        let t = self.tempo.as_ref()?;
+        let bpm = beats_a_minute
+            .round()
+            .clamp(f32::from(t.min), f32::from(t.max)) as u16;
+        let mut message = t.frame.clone();
+        message.extend([(bpm >> 7) as u8, (bpm & 0x7F) as u8, 0, 0xF7]);
+        Some(message)
     }
 
     pub fn groups(&self) -> &[Group] {

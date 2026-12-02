@@ -11,8 +11,14 @@
 # for each control of the group). A toggle's light is on while the toggle
 # is; a held control shows `pressed`, or its light brighter. A control with
 # no `light` is dark: a lit button is one that does something.
+# `play` is `trigger` for a tune: the pads then play steps of a scale.
+# `motion` makes a light move: `pulse` blinks slowly, `blink` fast.
 device = "Reloop Keypad Pro"
 start_mode = "instrument"
+# Held, `shift` reaches a control's second job: an encoder's push then puts
+# its parameter back where it started. An encoder turned while pushed down
+# moves four times as fast.
+shift = "shift"
 
 # ---------------------------------------------------------- every mode
 [[global]]
@@ -150,6 +156,8 @@ max = 0.0
 control = "encoder"
 index = 0
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "instrument.pitch"
 min = -1200.0
 max = 1200.0
@@ -160,6 +168,8 @@ default = 0.0
 control = "encoder"
 index = 1
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "instrument.res"
 min = 0.0
 max = 1.0
@@ -169,6 +179,8 @@ step = 0.01
 control = "encoder"
 index = 2
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "instrument.attack"
 min = 0.0
 max = 4.0
@@ -178,6 +190,8 @@ step = 0.005
 control = "encoder"
 index = 3
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "instrument.decay"
 min = 0.0
 max = 4.0
@@ -187,6 +201,8 @@ step = 0.01
 control = "encoder"
 index = 4
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "instrument.sustain"
 min = 0.0
 max = 1.0
@@ -196,6 +212,8 @@ step = 0.01
 control = "encoder"
 index = 5
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "instrument.release"
 min = 0.0
 max = 6.0
@@ -217,6 +235,8 @@ default = 0.0
 [[mode.bind]]
 control = "encoder"
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "bus.{n}.pan"
 min = -1.0
 max = 1.0
@@ -247,6 +267,7 @@ control = "strip_solo"
 action = "toggle"
 target = "bus.{n}.solo"
 light = "playing"
+motion = "pulse"
 
 [[mode.bind]]
 control = "strip_shift_b"
@@ -284,14 +305,35 @@ name = "design"
 
 [[mode.bind]]
 control = "pad"
-action = "trigger"
-light = "tint"
+action = "play"
+light = "design"
 slot = 0
+
+# The pads play the instrument in a scale, a step each from pad 1 up; the
+# root notes are lit apart. The navigation knob picks the scale, and with
+# SHIFT held, the root note.
+[[mode.bind]]
+control = "nav"
+action = "nudge"
+target = "scale.type"
+min = 0.0
+max = 8.0
+step = 1.0
+
+[[mode.bind]]
+control = "nav_shifted"
+action = "nudge"
+target = "scale.root"
+min = 0.0
+max = 11.0
+step = 1.0
 
 [[mode.bind]]
 control = "encoder"
 index = 0
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.cutoff"
 min = 20.0
 max = 18000.0
@@ -302,6 +344,8 @@ default = 1000.0
 control = "encoder"
 index = 1
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.res"
 min = 0.0
 max = 1.0
@@ -311,6 +355,8 @@ step = 0.01
 control = "encoder"
 index = 2
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.fenv"
 min = -5.0
 max = 5.0
@@ -321,6 +367,8 @@ default = 0.0
 control = "encoder"
 index = 3
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.detune"
 min = 0.0
 max = 50.0
@@ -330,6 +378,8 @@ step = 0.5
 control = "encoder"
 index = 4
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.drive"
 min = 0.0
 max = 1.0
@@ -339,6 +389,8 @@ step = 0.01
 control = "encoder"
 index = 5
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.lfo1.rate"
 min = 0.0
 max = 20.0
@@ -348,6 +400,8 @@ step = 0.05
 control = "encoder"
 index = 6
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.lfo1.cutoff"
 min = 0.0
 max = 4.0
@@ -357,6 +411,8 @@ step = 0.02
 control = "encoder"
 index = 7
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.sub"
 min = 0.0
 max = 1.0
@@ -390,6 +446,8 @@ default = 0.0
 [[mode.bind]]
 control = "encoder"
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "macro.{n}"
 min = 0.0
 max = 1.0
@@ -449,6 +507,8 @@ default = 1.0
 control = "encoder"
 index = 0
 action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "gen.seed"
 min = 0.0
 max = 9999.0
