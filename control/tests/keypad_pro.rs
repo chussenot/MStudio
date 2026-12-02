@@ -121,6 +121,8 @@ fn pads_play_slots_with_velocity_and_pressure() {
 fn the_same_fader_means_something_else_in_each_mode() {
     let (mock, mut mapper) = setup();
     let gain = mapper.param("instrument.gain").unwrap();
+    // The fader takes hold where the gain stands (0 dB), then moves it.
+    play(&mock, &mut mapper, mock.slide("fader", 0, 109));
     assert_eq!(
         play(&mock, &mut mapper, mock.slide("fader", 0, 127)),
         Some(Command::SetParam {
@@ -133,6 +135,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
     assert_eq!(to_mixer, Some(Command::Mode { mode: 1 }));
     assert_eq!(mapper.modes()[1], "mixer");
     let bus1 = mapper.param("bus.1.gain").unwrap();
+    play(&mock, &mut mapper, mock.slide("fader", 0, 115));
     assert_eq!(
         play(&mock, &mut mapper, mock.slide("fader", 0, 0)),
         Some(Command::SetParam {
@@ -334,6 +337,8 @@ fn a_reversed_binding_works_the_other_way_round() {
         Some(Command::SetParam { value, .. }) => value,
         other => panic!("not a parameter: {other:?}"),
     };
+    // Reversed, the gain's 0 dB is near the bottom: take hold there.
+    play(&mock, &mut mapper, mock.slide("fader", 0, 18));
     // The fader at the top gives the least gain, at the bottom the most.
     assert_eq!(
         value(play(&mock, &mut mapper, mock.slide("fader", 0, 127))),
@@ -474,4 +479,36 @@ fn the_tempo_goes_to_the_device_on_two_seven_bit_bytes() {
     // Held to what the device takes.
     assert_eq!(message(5.0)[5..7], [0, 20]);
     assert_eq!(message(999.0)[5..7], [3, 96]);
+}
+
+#[test]
+fn a_fader_takes_hold_only_when_it_reaches_its_parameter() {
+    let (mock, mut mapper) = setup();
+    let gain = mapper.param("instrument.gain").unwrap();
+    let slide = |mapper: &mut Mapper, value| play(&mock, mapper, mock.slide("fader", 0, value));
+    let approach = |above| Some(Command::Approach { param: gain, above });
+    // The gain stands at 0 dB; the fader is at the bottom. Nothing jumps.
+    assert_eq!(slide(&mut mapper, 10), approach(false));
+    assert_eq!(slide(&mut mapper, 60), approach(false));
+    assert_eq!(mapper.params()[usize::from(gain.0)].value, 0.0);
+    // It crosses 0 dB on the way up, and has hold from there.
+    assert!(matches!(
+        slide(&mut mapper, 120),
+        Some(Command::SetParam { .. })
+    ));
+    assert!(matches!(
+        slide(&mut mapper, 40),
+        Some(Command::SetParam { .. })
+    ));
+    // In the mixer the same fader is another parameter's, and far from it.
+    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
+    assert!(matches!(
+        slide(&mut mapper, 40),
+        Some(Command::Approach { above: false, .. })
+    ));
+    // Back in the instrument mode it has lost its hold: the gain stays.
+    play(&mock, &mut mapper, mock.press("strip_bank", 0, 127));
+    let held = mapper.params()[usize::from(gain.0)].value;
+    assert_eq!(slide(&mut mapper, 127), approach(true));
+    assert_eq!(mapper.params()[usize::from(gain.0)].value, held);
 }

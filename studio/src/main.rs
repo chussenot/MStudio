@@ -766,6 +766,15 @@ fn main() -> ExitCode {
                             pitch,
                         })
                     }
+                    // A fader that has not reached its parameter yet: show
+                    // where the parameter stands, and which way to go.
+                    Some(Command::Approach { param, above }) => {
+                        let p = &mapper.params()[usize::from(param.0)];
+                        let way = if above { "down" } else { "up" };
+                        moved = (p.name.clone(), format!("{:.2} go {way}", p.value));
+                        let _ = write!(trace, ",\"param\":{}", ui::js(&p.name));
+                        None
+                    }
                     Some(Command::SetParam { param, value }) => {
                         let (wire, told) = &mut wires[usize::from(param.0)];
                         let name = &mapper.params()[usize::from(param.0)].name;

@@ -19,6 +19,10 @@ start_mode = "instrument"
 # its parameter back where it started. An encoder turned while pushed down
 # moves four times as fast.
 shift = "shift"
+# A fader or a knob with ends takes hold of its parameter only once it
+# reaches the parameter's value, or crosses it: nothing jumps when a control
+# is first touched, or after a change of mode.
+takeover = "pickup"
 
 # ---------------------------------------------------------- every mode
 [[global]]

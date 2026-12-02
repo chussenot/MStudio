@@ -49,6 +49,12 @@ pub enum Command {
     Stop {
         step: u16,
     },
+    /// A fader or knob is being moved but has not reached its parameter's
+    /// value yet, so it changes nothing: it stands above it, or below.
+    Approach {
+        param: ParamId,
+        above: bool,
+    },
     /// A parameter's new value, in its own unit.
     SetParam {
         param: ParamId,
@@ -131,6 +137,27 @@ pub struct Lit {
     pub on: bool,
 }
 
+/// What a fader or a knob with ends does when it is first moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Takeover {
+    /// The parameter jumps to wherever the control stands.
+    #[default]
+    Jump,
+    /// The control moves nothing until it reaches the parameter's value,
+    /// or crosses it; from then on it has hold of it.
+    Pickup,
+}
+
+/// Where an absolute control last stood, in the unit of the parameter it
+/// was moving, and whether it had hold of it.
+#[derive(Debug, Clone, Copy)]
+struct Grip {
+    param: ParamId,
+    at: f32,
+    holds: bool,
+}
+
 /// One binding, as the file writes it.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -200,6 +227,8 @@ struct File {
     start_mode: String,
     /// The control that is held to reach a second layer, if any.
     shift: Option<String>,
+    #[serde(default)]
+    takeover: Takeover,
     /// Bindings that hold in every mode, unless the mode rebinds the control.
     #[serde(default)]
     global: Vec<Bind>,
@@ -281,6 +310,8 @@ pub struct Mapper {
     shift: Option<ControlId>,
     /// The controls held down now.
     held: HashSet<ControlId>,
+    takeover: Takeover,
+    grips: HashMap<ControlId, Grip>,
 }
 
 impl Mapper {
@@ -481,6 +512,8 @@ impl Mapper {
             resets,
             shift,
             held: HashSet::new(),
+            takeover: file.takeover,
+            grips: HashMap::new(),
         })
     }
 
@@ -530,7 +563,33 @@ impl Mapper {
                 } else {
                     value.min(127)
                 };
-                p.value = p.min + (p.max - p.min) * f32::from(at) / 127.0;
+                let stands = p.min + (p.max - p.min) * f32::from(at) / 127.0;
+                if self.takeover == Takeover::Pickup {
+                    // It has hold if it was the last to set this parameter;
+                    // it takes hold by coming within two steps of the
+                    // value, or by crossing it.
+                    let before = self.grips.get(&control).filter(|g| g.param == param);
+                    let holds = before.is_some_and(|g| g.holds && g.at == p.value);
+                    let near = (stands - p.value).abs() <= (p.max - p.min) * 2.0 / 127.0;
+                    let crossed =
+                        before.is_some_and(|g| (g.at - p.value) * (stands - p.value) <= 0.0);
+                    let holds = holds || near || crossed;
+                    self.grips.insert(
+                        control,
+                        Grip {
+                            param,
+                            at: stands,
+                            holds,
+                        },
+                    );
+                    if !holds {
+                        return Some(Command::Approach {
+                            param,
+                            above: stands > p.value,
+                        });
+                    }
+                }
+                p.value = stands;
                 Some(Command::SetParam {
                     param,
                     value: p.value,
