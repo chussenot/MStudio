@@ -6,6 +6,11 @@
 # every control named here is one the profile declares.
 #
 
+# A binding may give its control a light: `light` is one of playing,
+# selected, pending, muted, design, focus, or `tint` (a colour of its own
+# for each control of the group). A toggle's light is on while the toggle
+# is; a held control shows `pressed`, or its light brighter. A control with
+# no `light` is dark: a lit button is one that does something.
 device = "Reloop Keypad Pro"
 start_mode = "instrument"
 
@@ -61,7 +66,7 @@ min = 0.0
 max = 127.0
 step = 1.0
 
-# A mode is a strip bank: the device's VIEW button steps through its four
+# A mode is a strip bank: the device's Scene button steps through its four
 # banks, lights the bank's LED and says which one it is on (`strip_bank`).
 # The surface so always shows the mode it is in. Sequencer and generative
 # have no bank: nothing in the engine answers them yet.
@@ -96,6 +101,7 @@ name = "instrument"
 [[mode.bind]]
 control = "pad"
 action = "trigger"
+light = "tint"
 slot = 0
 
 [[mode.bind]]
@@ -240,11 +246,13 @@ target = "bus.{n}.select"
 control = "strip_solo"
 action = "toggle"
 target = "bus.{n}.solo"
+light = "playing"
 
 [[mode.bind]]
 control = "strip_shift_b"
 action = "toggle"
 target = "bus.{n}.mute"
+light = "muted"
 
 # -------------------------------------------------------- 3. sequencer
 [[mode]]
@@ -253,6 +261,7 @@ name = "sequencer"
 [[mode.bind]]
 control = "pad"
 action = "trigger"
+light = "tint"
 slot = 100
 
 [[mode.bind]]
@@ -276,6 +285,7 @@ name = "design"
 [[mode.bind]]
 control = "pad"
 action = "trigger"
+light = "tint"
 slot = 0
 
 [[mode.bind]]
@@ -366,6 +376,7 @@ name = "performance"
 [[mode.bind]]
 control = "pad"
 action = "trigger"
+light = "tint"
 slot = 200
 
 [[mode.bind]]
@@ -388,6 +399,7 @@ step = 0.01
 control = "strip_shift_b"
 action = "toggle"
 target = "bus.{n}.mute"
+light = "muted"
 
 # ------------------------------------------------------- 6. generative
 [[mode]]
@@ -396,6 +408,7 @@ name = "generative"
 [[mode.bind]]
 control = "pad"
 action = "trigger"
+light = "tint"
 slot = 300
 
 [[mode.bind]]

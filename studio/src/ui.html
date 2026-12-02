@@ -49,6 +49,7 @@
   <span>mode <b id="mode">?</b></span>
   <span>strip bank <b id="bank">?</b></span>
   <span id="link" class="bad">connecting</span>
+  <span id="late" class="bad" hidden>sound over Bluetooth: expect a delay</span>
   <div id="meter" title="what the studio renders"><i></i></div>
 </header>
 <main>
@@ -107,19 +108,21 @@ for (let n = 0; n < 8; n++) {
 }
 add({id:'master_fader:0', shape:'fader', x:105, y:104, h:70, label:'Master volume fader', how:'slide'});
 const left = [['play:0','▶','Play'], ['stop:0','■','Stop'], ['record:0','●','Record'], ['loop:0','⟲','Loop'],
-  ['x:zoom_out','−','Zoom out (magnifier, left)'], ['x:zoom_in','+','Zoom in (magnifier, right)'],
-  ['x:automate','auto','Automate'], ['metronome:0','metr','Metronome'], ['x:view','view','Scene / View'], ['tap:0','tap','Tap']];
+  ['zoom_out:0','−','Zoom out (magnifier, left)'], ['zoom_in:0','+','Zoom in (magnifier, right)'],
+  ['automation:0','auto','Automate'], ['metronome:0','metr','Metronome'], ['strip_bank:0','scene','Scene (steps the four banks)'], ['tap:0','tap','Tap']];
 left.forEach(([id, t, label], i) => add({id, shape:'btn', x:73 + 37 * (i % 2), w:28, h:19, t, label, how:'press',
   y:[190, 219, 247, 284, 311][i >> 1]}));
 [['scene_launch:0','play:0','Play'], ['stop_all:0','stop:0','Stop'], ['overdub:0','record:0','Record'], ['undo:0','loop:0','Loop']]
   .forEach(([id, on, name]) => add({id, on, label:`SHIFT + ${name}`, how:'shift'}));
+// One button, four messages: it says which bank it has just entered.
+[1, 2, 3].forEach(n => add({id:`strip_bank:${n}`, on:'strip_bank:0', quiet:true}));
 add({id:'shift:0', shape:'btn', x:158, y:316, w:22, h:20, t:'shift', label:'SHIFT', how:'press'});
 add({id:'nav:0', shape:'knob', x:287, y:326, r:13, label:'Navigation knob (next to the screen)', how:'turn'});
 add({id:'nav_push:0', on:'nav:0', label:'Navigation knob, pushed down', how:'push'});
 add({id:'nav_shifted:0', on:'nav:0', label:'SHIFT + navigation knob', how:'shiftturn'});
-[['perform:0',309,22,'perf','PERFORM'], ['x:bluetooth',365,22,'bt','Bluetooth'], ['x:reset',393,22,'reset','RESET'],
- ['x:cc',421,22,'cc','CC'], ['custom:0',449,22,'clip','CLIP LAUNCH'], ['x:arp',506,22,'arp','ARP'], ['x:sus',534,22,'sus','SUS'],
- ['x:vel',562,22,'vel','VEL'], ['x:oct_down',591,28,'oct−','OCT down'], ['x:oct_up',624,28,'oct+','OCT up']]
+[['perform:0',309,22,'perf','PERFORM'], ['bluetooth:0',365,22,'bt','Bluetooth'], ['x:reset',393,22,'reset','RESET'],
+ ['pad_cc:0',421,22,'cc','CC'], ['custom:0',449,22,'clip','CLIP LAUNCH'], ['arp:0',506,22,'arp','ARP'], ['x:sus',534,22,'sus','SUS'],
+ ['velocity:0',562,22,'vel','VEL'], ['octave_down:0',591,28,'oct−','OCT down'], ['octave_up:0',624,28,'oct+','OCT up']]
   .forEach(([id, x, w, t, label]) => add({id, shape:'btn', x, y:316, w, h:20, t, label:`${label} button`, how:'press'}));
 for (let n = 0; n < 16; n++)
   add({id:`pad:${n}`, shape:'pad', x:158 + 64.5 * (n % 8), y:n < 8 ? 192 : 251, w:46, h:46, t:n + 1, label:`Pad ${n + 1}`, how:'hit'});
@@ -208,6 +211,7 @@ fetch('/state').then(r => r.json()).then(s => {
   s.groups.forEach(g => groups[g.name] = g);
   $('info').textContent = `${s.device} (profile ${s.status.toLowerCase()}) on ${s.port} · playing ${s.instrument} · ${s.rate} Hz`;
   $('mode').textContent = s.modes[s.mode];
+  $('late').hidden = !s.bluetooth_audio;
   $('params').replaceChildren(...s.params.map(p => {
     const row = document.createElement('div');
     row.className = 'p' + (p.wired ? '' : ' off');
@@ -247,7 +251,7 @@ function onMessage(m) {
     if (p) { setParam(p, m.value); p.classList.add('moved'); p.scrollIntoView({block:'nearest'}); }
   }
   if (m.mode !== undefined) $('mode').textContent = state.modes[m.mode];
-  if (m.group === 'strip_bank' && raw[2]) $('bank').textContent = m.index + 1;  // VIEW was pressed
+  if (m.group === 'strip_bank' && raw[2]) $('bank').textContent = m.index + 1;  // Scene was pressed
   if (m.unknown) {
     const s = sig(raw);
     unknown.set(s, (unknown.get(s) || 0) + 1);
@@ -262,6 +266,12 @@ events.onerror = () => { $('link').textContent = 'mstudio is not running'; $('li
 events.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.level !== undefined) return void ($('meter').firstChild.style.width = Math.min(100, m.level * 100) + '%');
+  if (m.device) {  // unplugged, or back
+    const gone = m.device === 'gone';
+    $('link').textContent = gone ? 'device gone: waiting for it' : 'live';
+    $('link').className = gone ? 'bad' : 'ok';
+    return;
+  }
   if (m.guide) {  // a person at the other end points at something
     if (walk) return;
     $('gtext').textContent = m.guide.text || 'Move the control in red.';
@@ -330,10 +340,11 @@ function finish() {
     $('gsub').textContent = 'Saved to ' + path;
   }).catch(() => { $('gtext').textContent = 'Could not save: is mstudio still running?'; });
 }
-$('quick').onclick = () => start(L.filter(c => c.strip === undefined || c.strip === 0));
+const asked_for = L.filter(c => !c.quiet);  // every control a person can be asked to move
+$('quick').onclick = () => start(asked_for.filter(c => c.strip === undefined || c.strip === 0));
 $('all').onclick = () => {  // by kind across the strips, so the hand moves along a row
   const order = c => c.strip === undefined ? 1e6 : L.findIndex(o => o.id.split(':')[0] === c.id.split(':')[0]);
-  start(L.map((c, i) => [order(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(t => t[2]));
+  start(asked_for.map((c, i) => [order(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(t => t[2]));
 };
 $('redo').onclick = () => walk && step();
 $('skip').onclick = () => walk && close();

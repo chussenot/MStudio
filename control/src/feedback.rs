@@ -3,8 +3,8 @@
 //! The application describes the whole surface each time something changes
 //! ([`Surface`]); the [`Differ`] remembers what the device already shows
 //! and emits only the differences, a bounded number per flush. Turning an
-//! op into a device's bytes is the device's encoder: the Keypad Pro's is
-//! [`keypad_pro::encode`](crate::keypad_pro::encode).
+//! op into a device's bytes is [`Profile::show`](crate::profile::Profile::show),
+//! from what the device's profile says of its lights and display.
 
 use std::collections::BTreeMap;
 

@@ -1,7 +1,7 @@
 //! `mstudio`: plays Sonomorph's live studio from the Reloop Keypad Pro.
 //!
 //! ```text
-//! raw MIDI -> midi::Message -> Profile::decode -> Mapper::handle -> Command
+//! MIDI    -> midi::Message -> Profile::decode -> Mapper::handle -> Command
 //!          -> (this file) -> sonomorph::advanced::LiveEvent -> the device
 //! ```
 //!
@@ -14,29 +14,31 @@
 //! ```text
 //! cargo run --release
 //! cargo run --release -- --instrument band_bass
-//! cargo run --release -- --port /dev/snd/midiC2D0 my_rig.score
+//! cargo run --release -- --port bluetooth my_rig.score
 //! ```
 //!
 //! While it plays it serves a debug page (`ui.rs`) on
 //! <http://127.0.0.1:7878> (`--ui <port>` for another): the surface, every
 //! message and what became of it, and a guided walk through the controls.
 //!
-//! shortcut: reads ALSA's raw MIDI device node, so Linux only, one port,
-//! held exclusively; move to midir behind `transport` when another
-//! platform needs it.
+//! The device is found by name among the system's MIDI ports (midir: the
+//! ALSA sequencer on Linux), so it is the same over USB and over Bluetooth.
+//! The profile names the ports to listen on and the ones to light;
+//! `--port` takes a part of another name to listen on.
 
 mod ui;
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::io::{Read, Write as _};
 use std::process::ExitCode;
-use std::sync::mpsc::RecvTimeoutError;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 
-use mstudio_control::event::ControlEvent;
-use mstudio_control::feedback::{Differ, Light, Meaning, Motion, Surface};
-use mstudio_control::keypad_pro;
-use mstudio_control::mapping::{Command, Mapper};
+use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+use mstudio_control::event::{ControlEvent, ControlId};
+use mstudio_control::feedback::{Differ, Light, Motion, Surface};
+use mstudio_control::mapping::{Command, Mapper, ParamId};
 use mstudio_control::midi::Message;
 use mstudio_control::profile::Profile;
 use sonomorph::advanced::{LiveEvent, LiveOutput, Param, Target, TargetKind};
@@ -126,33 +128,31 @@ impl Mix {
     }
 }
 
-/// The strip buttons' lights: in the mixer, a strip that has a bus, and
-/// its solo and mute switches while they are on.
-fn paint(surface: &mut Surface, profile: &Profile, mode: &str, mix: &Mix) {
-    let on = Light {
-        meaning: Meaning::Playing,
-        motion: Motion::Steady,
-        bright: true,
-    };
-    let mixing = matches!(mode, "mixer" | "performance");
-    for strip in 0..8_u8 {
-        let bus = usize::from(strip);
-        let here = bus < mix.gain.len();
-        let wanted = [
-            ("strip_select", mode == "mixer" && here),
-            ("strip_solo", mixing && here && mix.solo[bus]),
-            ("strip_shift_b", mixing && here && mix.muted[bus]),
-        ];
-        for (group, lit) in wanted {
-            let Some(id) = profile.control(group, strip) else {
-                continue;
-            };
-            if lit {
-                surface.lights.insert(id, on);
-            } else {
-                surface.lights.remove(&id);
-            }
+/// What the surface should show: the lights the mapping gives the current
+/// mode, a held control in its pressed look, and nothing for a switch the
+/// engine has no use for.
+fn paint(
+    surface: &mut Surface,
+    mapper: &Mapper,
+    held: &BTreeSet<ControlId>,
+    wired: impl Fn(ParamId) -> bool,
+) {
+    surface.lights.clear();
+    for lit in mapper.lights() {
+        if !lit.on || !lit.param.is_none_or(&wired) {
+            continue;
         }
+        let down = held.contains(&lit.control);
+        let light = Light {
+            meaning: if down {
+                lit.pressed.unwrap_or(lit.meaning)
+            } else {
+                lit.meaning
+            },
+            motion: Motion::Steady,
+            bright: down || lit.param.is_some(),
+        };
+        surface.lights.insert(lit.control, light);
     }
 }
 
@@ -204,15 +204,125 @@ fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) ->
     Some(Wire::Set(target, param))
 }
 
-/// The first raw MIDI port ALSA lists.
-fn first_port() -> Option<String> {
-    let mut ports: Vec<_> = std::fs::read_dir("/dev/snd")
-        .ok()?
-        .filter_map(|entry| entry.ok()?.path().to_str().map(str::to_owned))
-        .filter(|path| path.contains("/midiC"))
+/// Set by Ctrl-C or a request to terminate: the loop sees it within a tick.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn stop(_signal: libc::c_int) {
+    STOP.store(true, Ordering::Relaxed);
+}
+
+/// Whether the sound server's description of an output says Bluetooth.
+fn sink_is_bluetooth(described: &str) -> bool {
+    described.lines().any(|line| {
+        line.contains("bluez")
+            && ["device.api", "node.name"]
+                .iter()
+                .any(|key| line.contains(key))
+    })
+}
+
+/// Whether the sound goes out over Bluetooth, which delays it enough to
+/// spoil playing in time.
+///
+/// shortcut: asks PipeWire's `wpctl` about the default output, so Linux
+/// with PipeWire only, and silence where there is no `wpctl`; ask the
+/// engine instead when it can name the transport of the device it opened.
+fn bluetooth_audio() -> bool {
+    std::process::Command::new("wpctl")
+        .args(["inspect", "@DEFAULT_AUDIO_SINK@"])
+        .output()
+        .is_ok_and(|out| sink_is_bluetooth(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// One queued message: its bytes, and how many of them count.
+type Chunk = ([u8; 64], usize);
+
+/// The names of the system's input ports: to find the device, and to see
+/// it go and come back.
+fn input_names(midi: &MidiInput) -> Vec<String> {
+    midi.ports()
+        .iter()
+        .map(|port| midi.port_name(port).unwrap_or_default())
+        .collect()
+}
+
+/// Subscribes to the first input port named like one of `wanted`, and
+/// queues what it sends. Gives the port's name with the connection.
+fn listen(
+    wanted: &[String],
+    chunks: &SyncSender<Chunk>,
+) -> Result<(String, MidiInputConnection<()>), String> {
+    let midi = MidiInput::new("mstudio").map_err(|err| format!("no MIDI on this system: {err}"))?;
+    let ports = midi.ports();
+    let names = input_names(&midi);
+    let at = pick(&names, wanted).ok_or_else(|| {
+        format!(
+            "no MIDI port named like `{}`: is the controller plugged in, or connected? There is: {}",
+            wanted.join("` or `"),
+            names.join(", ")
+        )
+    })?;
+    let chunks = chunks.clone();
+    // On the MIDI library's thread: only queue. A full queue, or a message
+    // too long for a chunk (SysEx), is dropped.
+    let queue = move |_, message: &[u8], _: &mut ()| {
+        let mut bytes = [0_u8; 64];
+        if let Some(chunk) = bytes.get_mut(..message.len()) {
+            chunk.copy_from_slice(message);
+            let _ = chunks.try_send((bytes, message.len()));
+        }
+    };
+    let reading = midi
+        .connect(&ports[at], "mstudio in", queue, ())
+        .map_err(|err| format!("{}: {err}", names[at]))?;
+    Ok((names[at].clone(), reading))
+}
+
+/// Connects to the port the device takes its lights on: the first output
+/// port named like one of `wanted`.
+fn light(wanted: &[String]) -> Result<MidiOutputConnection, String> {
+    let midi = MidiOutput::new("mstudio").map_err(|err| err.to_string())?;
+    let ports = midi.ports();
+    let names: Vec<String> = ports
+        .iter()
+        .map(|port| midi.port_name(port).unwrap_or_default())
         .collect();
-    ports.sort();
-    ports.into_iter().next()
+    let at = pick(&names, wanted).ok_or_else(|| {
+        format!(
+            "the device takes them on a port named like `{}`, and none is there",
+            wanted.join("` or `")
+        )
+    })?;
+    midi.connect(&ports[at], "mstudio out")
+        .map_err(|err| err.to_string())
+}
+
+/// Tells the device what changed on a surface, at most `budget` changes.
+/// With no port to write to, nothing is sent and nothing is forgotten.
+fn show(
+    out: &mut Option<MidiOutputConnection>,
+    profile: &Profile,
+    differ: &mut Differ,
+    surface: &Surface,
+    budget: usize,
+) {
+    let Some(out) = out else { return };
+    differ.flush(surface, budget, |op| {
+        profile.show(&op, |bytes| {
+            let _ = out.send(bytes);
+        });
+    });
+}
+
+/// Which of `names` to open: the first that holds one of `wanted`,
+/// whatever the case.
+fn pick(names: &[String], wanted: &[String]) -> Option<usize> {
+    names.iter().position(|name| {
+        let name = name.to_lowercase();
+        wanted
+            .iter()
+            .any(|want| name.contains(&want.to_lowercase()))
+    })
 }
 
 fn main() -> ExitCode {
@@ -233,7 +343,7 @@ fn main() -> ExitCode {
         };
         let Some(value) = args.next() else {
             eprintln!(
-                "usage: mstudio [--port <device>] [--instrument <name>] [--ui <port>] [rig.score]"
+                "usage: mstudio [--port <part of its name>] [--instrument <name>] [--ui <port>] [rig.score]"
             );
             return ExitCode::from(2);
         };
@@ -241,17 +351,19 @@ fn main() -> ExitCode {
     }
     let profile = Profile::from_toml(PROFILE).expect("the shipped profile loads");
     let mut mapper = Mapper::from_toml(MAPPING, &profile).expect("the shipped mapping fits it");
-    let Some(port) = port.or_else(first_port) else {
-        eprintln!("no MIDI port in /dev/snd: is the controller plugged in?");
-        return ExitCode::FAILURE;
-    };
-    let mut midi = match std::fs::File::open(&port) {
-        Ok(midi) => midi,
+    // Where to listen: the port asked for, or the ones the profile names.
+    let wanted = port.map_or_else(|| profile.device.inputs.clone(), |port| vec![port]);
+    // Messages wait in a queue this thread empties: it wakes on its tick as
+    // well as on a message.
+    let (chunks, incoming) = std::sync::mpsc::sync_channel(256);
+    let (mut port, reading) = match listen(&wanted, &chunks) {
+        Ok(found) => found,
         Err(err) => {
-            eprintln!("{port}: {err}");
+            eprintln!("{err}");
             return ExitCode::FAILURE;
         }
     };
+    let mut reading = Some(reading);
     // A tap of three seconds of blocks, drained many times a second.
     let (rig, mut tap) = match LiveOutput::open_tapped(&path, 1024, 4096) {
         Ok(opened) => opened,
@@ -285,6 +397,12 @@ fn main() -> ExitCode {
             (wire(&p.name, keys, buses, aux), false)
         })
         .collect();
+    let late = bluetooth_audio();
+    if late {
+        eprintln!(
+            "the sound goes out over Bluetooth: expect a delay between a pad and its sound. Use wired headphones or speakers to play in time"
+        );
+    }
     let list = |names: &[String]| {
         let names: Vec<_> = names.iter().map(|name| ui::js(name)).collect();
         format!("[{}]", names.join(","))
@@ -320,7 +438,7 @@ fn main() -> ExitCode {
         })
         .collect();
     let state = format!(
-        "{{\"device\":{},\"status\":\"{:?}\",\"port\":{},\"rig\":{},\"rate\":{},\"instrument\":{},\"instruments\":{},\"buses\":{},\"aux\":{},\"modes\":{},\"mode\":{},\"params\":[{}],\"groups\":[{}]}}",
+        "{{\"device\":{},\"status\":\"{:?}\",\"port\":{},\"rig\":{},\"rate\":{},\"instrument\":{},\"instruments\":{},\"buses\":{},\"aux\":{},\"modes\":{},\"mode\":{},\"params\":[{}],\"groups\":[{}],\"bluetooth_audio\":{late}}}",
         ui::js(&profile.device.name),
         profile.device.status,
         ui::js(&port),
@@ -374,10 +492,11 @@ fn main() -> ExitCode {
 
     // The lights: what the pads should show, and the device told only of
     // what changed. Without a writable port the surface stays dark.
-    let mut lights = std::fs::OpenOptions::new().write(true).open(&port);
-    if let Err(err) = &lights {
-        eprintln!("no lights: {port} does not open for writing: {err}");
-    }
+    // The profile says which ports take lights: a transport the device
+    // ignores the host on (the Keypad's Bluetooth) is not among them.
+    let mut lights = light(&profile.device.outputs)
+        .map_err(|err| eprintln!("no lights: {err}"))
+        .ok();
     let mut mix = Mix {
         gain: vec![0.0; buses],
         muted: vec![false; buses],
@@ -385,64 +504,90 @@ fn main() -> ExitCode {
     };
     let mut surface = Surface::default();
     let mut differ = Differ::new();
-    if !kit.is_empty() {
-        // A colour a drum, dim; the pad brightens while it is held.
-        for id in (0..16).filter_map(|index| profile.control("pad", index)) {
-            let light = Light {
-                meaning: Meaning::Tint((usize::from(id.index) % kit.len()) as u8),
-                motion: Motion::Steady,
-                bright: false,
-            };
-            surface.lights.insert(id, light);
-        }
-    }
-    if let Ok(out) = &mut lights {
-        let _ = out.write_all(&keypad_pro::ENTER_DAW_MODE);
-    }
-    let mut show = |differ: &mut Differ, surface: &Surface, budget: usize| {
-        let Ok(out) = &mut lights else { return };
-        differ.flush(surface, budget, |op| {
-            keypad_pro::encode(&profile, &op, |bytes| {
-                let _ = out.write_all(bytes);
-            });
-        });
-    };
-    show(&mut differ, &surface, usize::MAX);
-    // The display, apart from the lights: it takes one row a tick, as
-    // Bitwig's script sends it, and no faster.
+    // The controls held down, for their pressed look.
+    let mut held: BTreeSet<ControlId> = BTreeSet::new();
+    paint(&mut surface, &mapper, &held, |p| {
+        wires[usize::from(p.0)].0.is_some()
+    });
+    show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
+    // The display, apart from the lights: one row at a time, at the pace
+    // the profile gives for the device.
     const TICK: Duration = Duration::from_millis(35);
+    let row_every = Duration::from_millis(
+        profile
+            .display
+            .as_ref()
+            .map_or(35, |d| u64::from(d.interval_ms)),
+    );
     let mut screen = Surface::default();
     let mut screen_differ = Differ::new();
     let mut screen_at = Instant::now();
     // The last parameter moved, and where to.
     let mut moved = (String::new(), String::new());
 
-    // The port is read on a thread of its own, so that this one wakes on
-    // the tick as well as on a message.
-    let (chunks, incoming) = std::sync::mpsc::sync_channel(64);
-    std::thread::spawn(move || {
-        let mut bytes = [0_u8; 64];
-        while let Ok(read @ 1..) = midi.read(&mut bytes) {
-            if chunks.send((bytes, read)).is_err() {
-                break;
-            }
-        }
-    });
+    // Seeing the device go and come back: the port list is read once a
+    // second, and four times a second while the device is away.
+    let watch = MidiInput::new("mstudio watch").ok();
+    let mut watched_at = Instant::now();
+    // SAFETY: the handler only stores to an atomic, which a signal handler
+    // may do.
+    unsafe {
+        libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t);
+    }
     let mut framer = Framer::default();
     loop {
+        if STOP.load(Ordering::Relaxed) {
+            // Leave the surface dark: every light out, the display blank.
+            surface.lights.clear();
+            show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
+            let rows = profile.display.as_ref().map_or(0, |d| d.rows);
+            screen.lines = vec![String::new(); usize::from(rows)];
+            for _ in 0..rows {
+                show(&mut lights, &profile, &mut screen_differ, &screen, 1);
+                std::thread::sleep(row_every);
+            }
+            return ExitCode::SUCCESS;
+        }
         let mode = &mapper.modes()[usize::from(mapper.mode())];
         screen.lines = vec![mode.clone(), name.clone(), moved.0.clone(), moved.1.clone()];
-        if screen_at.elapsed() >= TICK {
-            show(&mut screen_differ, &screen, 1);
+        if screen_at.elapsed() >= row_every {
+            show(&mut lights, &profile, &mut screen_differ, &screen, 1);
             screen_at = Instant::now();
         }
-        let (bytes, read) = match incoming.recv_timeout(TICK) {
-            Ok(chunk) => chunk,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => {
-                eprintln!("{port}: the device is gone");
-                return ExitCode::FAILURE;
+        let every = Duration::from_millis(if reading.is_some() { 1000 } else { 250 });
+        if let Some(watch) = watch.as_ref().filter(|_| watched_at.elapsed() >= every) {
+            watched_at = Instant::now();
+            let names = input_names(watch);
+            let there = pick(&names, &wanted).map(|at| names[at].as_str());
+            if reading.is_some() && there != Some(port.as_str()) {
+                // Gone, or back under another number before it was seen
+                // to go: either way what was subscribed to is dead.
+                reading = None;
+                lights = None;
+                eprintln!("{port}: the device is gone; waiting for it");
+                if let Some(page) = &page {
+                    page.emit("{\"device\":\"gone\"}");
+                }
             }
+            if reading.is_none() && there.is_some() {
+                if let Ok((name, back)) = listen(&wanted, &chunks) {
+                    port = name;
+                    reading = Some(back);
+                    lights = light(&profile.device.outputs).ok();
+                    // The device forgot what it showed: tell it all again.
+                    differ.invalidate();
+                    screen_differ.invalidate();
+                    show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
+                    eprintln!("{port}: the device is back");
+                    if let Some(page) = &page {
+                        page.emit("{\"device\":\"back\"}");
+                    }
+                }
+            }
+        }
+        let Ok((bytes, read)) = incoming.recv_timeout(TICK) else {
+            continue;
         };
         for (raw, len) in bytes[..read].iter().filter_map(|&byte| framer.push(byte)) {
             let Ok(message) = Message::parse(&raw[..len]) else {
@@ -468,12 +613,10 @@ fn main() -> ExitCode {
                     id.index,
                     ui::js(&format!("{control:?}"))
                 );
-                if let Some(light) = surface.lights.get_mut(&id) {
-                    match control {
-                        ControlEvent::Pressed { .. } => light.bright = true,
-                        ControlEvent::Released { .. } => light.bright = false,
-                        _ => {}
-                    }
+                match control {
+                    ControlEvent::Pressed { .. } => drop(held.insert(id)),
+                    ControlEvent::Released { .. } => drop(held.remove(&id)),
+                    _ => {}
                 }
                 let command = mapper.handle(&control);
                 if let Some(command) = command {
@@ -557,9 +700,10 @@ fn main() -> ExitCode {
                     }
                     _ => None,
                 };
-                let mode = &mapper.modes()[usize::from(mapper.mode())];
-                paint(&mut surface, &profile, mode, &mix);
-                show(&mut differ, &surface, usize::MAX);
+                paint(&mut surface, &mapper, &held, |p| {
+                    wires[usize::from(p.0)].0.is_some()
+                });
+                show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
                 event
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.
@@ -643,6 +787,34 @@ mod tests {
                 vec![0xE0, 0, 64]
             ]
         );
+    }
+
+    #[test]
+    fn a_bluetooth_output_is_told_from_a_wired_one() {
+        let wired = "    device.api = \"alsa\"\n  * node.name = \"alsa_output.pci-0000_c4_00.6.HiFi__Speaker__sink\"";
+        let headset = "    device.api = \"bluez5\"\n  * node.name = \"bluez_output.AA_BB_CC.1\"\n    node.description = \"Headset\"";
+        assert!(!sink_is_bluetooth(wired));
+        assert!(sink_is_bluetooth(headset));
+        // The word alone, in a name someone chose, is not the transport.
+        assert!(!sink_is_bluetooth("    node.description = \"not bluez\""));
+    }
+
+    #[test]
+    fn a_port_is_found_by_a_part_of_its_name_whatever_the_case() {
+        let names = [
+            "Midi Through:Midi Through Port-0 14:0".to_owned(),
+            "Keypad Pro:Keypad Pro MIDI 1 24:0".to_owned(),
+            "KEYPAD MIDI:KEYPAD MIDI Bluetooth 128:0".to_owned(),
+        ];
+        let pick = |wanted: &[&str]| {
+            let wanted: Vec<String> = wanted.iter().map(|w| (*w).to_owned()).collect();
+            super::pick(&names, &wanted)
+        };
+        // The shipped profile's lists: listen on either, light over USB.
+        assert_eq!(pick(&["Keypad Pro", "KEYPAD MIDI Bluetooth"]), Some(1));
+        assert_eq!(pick(&["bluetooth"]), Some(2));
+        assert_eq!(pick(&["launchpad"]), None);
+        assert_eq!(pick(&[]), None);
     }
 
     #[test]

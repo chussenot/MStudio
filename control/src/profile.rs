@@ -4,14 +4,16 @@
 //! controls; the profile turns a [`Message`] into a [`ControlEvent`] with
 //! one table lookup, and can do the reverse for the mock.
 //!
-//! A profile describes input only. What a device accepts (lights, a
-//! display, a mode handshake) is not data yet: see `feedback`.
+//! A profile also says where the device is found (the names of its MIDI
+//! ports, to listen and to write), and how it takes its lights and its
+//! display, so that a second device is a second file and no new code.
 
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
 use crate::event::{ControlEvent, ControlId};
+use crate::feedback::{FeedbackOp, Meaning};
 use crate::midi::Message;
 
 /// How far a profile's facts have been checked.
@@ -38,6 +40,12 @@ pub enum Encoding {
     /// A controller that is a signed step count: 1 to 63 clockwise, 127
     /// down to 65 counter-clockwise (two's complement in seven bits).
     RelativeTwosComplement,
+    /// A controller that is a step count with its direction in bit 6: 1 to
+    /// 63 clockwise, 65 to 127 counter-clockwise by 1 to 63.
+    RelativeSignedBit,
+    /// A controller that is a step count around 64: 65 and up clockwise,
+    /// 63 and down counter-clockwise.
+    RelativeBinaryOffset,
     /// A controller that is one of two values, one per direction: `up` is
     /// a clockwise step, `down` a counter-clockwise one.
     RelativeStep,
@@ -93,15 +101,54 @@ fn one() -> u8 {
 pub struct Device {
     pub name: String,
     pub status: Status,
-    /// A substring of the MIDI port's name, to find the device by.
+    /// Parts of the names of the MIDI ports to listen on, in any case: the
+    /// first port that holds one is the device.
     #[serde(default)]
-    pub port_hint: String,
+    pub inputs: Vec<String>,
+    /// As `inputs`, for the port that takes lights and the display. A
+    /// transport the device ignores the host on is left out.
+    #[serde(default)]
+    pub outputs: Vec<String>,
+}
+
+/// How the device shows a light. A control that is a note takes a Note On
+/// to its own note, the velocity being a colour of this table; a button
+/// takes its own controller, at 127 or 0.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lights {
+    /// Added to a colour to make it bright.
+    pub bright: u8,
+    pub playing: u8,
+    pub selected: u8,
+    pub pending: u8,
+    pub muted: u8,
+    pub design: u8,
+    pub focus: u8,
+    /// What [`Meaning::Tint`] goes round.
+    pub tints: Vec<u8>,
+}
+
+/// The device's text display: a row is one SysEx, `frame`, the row's
+/// number, `columns` characters, and the closing `F7`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Display {
+    pub rows: u8,
+    pub columns: u8,
+    /// From the opening `F0` to the byte before the row's number.
+    pub frame: Vec<u8>,
+    /// The least time between two rows, in milliseconds: the pace the
+    /// device takes them at.
+    pub interval_ms: u16,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     device: Device,
+    lights: Option<Lights>,
+    display: Option<Display>,
     #[serde(rename = "control")]
     groups: Vec<Group>,
 }
@@ -116,6 +163,9 @@ enum Kind {
 #[derive(Debug, Clone)]
 pub struct Profile {
     pub device: Device,
+    /// `None` for a device with no lights the host can set.
+    pub lights: Option<Lights>,
+    pub display: Option<Display>,
     groups: Vec<Group>,
     table: HashMap<(Kind, u8, u8), ControlId>,
 }
@@ -201,11 +251,91 @@ impl Profile {
                 }
             }
         }
+        let seven_bits = |bytes: &[u8]| bytes.iter().all(|&b| b < 0x80);
+        if let Some(l) = &file.lights {
+            let colours = [l.playing, l.selected, l.pending, l.muted, l.design, l.focus];
+            if l.tints.is_empty() || !seven_bits(&colours) || !seven_bits(&l.tints) {
+                return Err(ProfileError::Group(
+                    "lights: `tints` is empty, or a colour is above 127".into(),
+                ));
+            }
+        }
+        if let Some(d) = &file.display {
+            if d.frame.first() != Some(&0xF0) || !seven_bits(&d.frame[1..]) || d.rows > 0x7F {
+                return Err(ProfileError::Group(
+                    "display: `frame` is a SysEx start, F0 then data bytes".into(),
+                ));
+            }
+        }
         Ok(Profile {
             device: file.device,
+            lights: file.lights,
+            display: file.display,
             groups: file.groups,
             table,
         })
+    }
+
+    /// Hands `send` each message that shows `op`: a colour for a control
+    /// that is a note, on or off for a button, a row of the display for a
+    /// line; nothing for what the device cannot show. A control with banks
+    /// is lit in all of them, since the host is not told which one the
+    /// device is on.
+    ///
+    /// A line is cut or padded to the display's columns, and anything but
+    /// printable ASCII becomes a space. A device has a rate it takes lines
+    /// at (Bitwig's script sends the Keypad Pro one row every 35 ms): pace
+    /// them.
+    ///
+    /// shortcut: lights are steady (a pulse or a blink is the host's to
+    /// time, on a tick this crate does not have yet).
+    pub fn show(&self, op: &FeedbackOp, mut send: impl FnMut(&[u8])) {
+        let (control, light) = match op {
+            FeedbackOp::Light { control, light } => (control, light),
+            FeedbackOp::Line { row, text } => {
+                let Some(d) = self.display.as_ref().filter(|d| *row < d.rows) else {
+                    return;
+                };
+                let mut frame = d.frame.clone();
+                frame.push(*row);
+                let mut cells = text.chars();
+                frame.extend((0..d.columns).map(|_| match cells.next() {
+                    Some(c) if c.is_ascii_graphic() => c as u8,
+                    _ => b' ',
+                }));
+                frame.push(0xF7);
+                return send(&frame);
+            }
+        };
+        let g = self.group_of(*control);
+        let lit = light.meaning != Meaning::Off;
+        let (status, value) = match (g.encoding, &self.lights) {
+            (Encoding::Note, Some(l)) => {
+                let colour = match light.meaning {
+                    Meaning::Off => 0,
+                    Meaning::Playing => l.playing,
+                    Meaning::Selected => l.selected,
+                    Meaning::Pending => l.pending,
+                    Meaning::Muted => l.muted,
+                    Meaning::Design => l.design,
+                    Meaning::Focus => l.focus,
+                    Meaning::Tint(n) => l.tints[usize::from(n) % l.tints.len()],
+                };
+                (
+                    0x90,
+                    colour | if lit && light.bright { l.bright } else { 0 },
+                )
+            }
+            (Encoding::Button, Some(_)) => (0xB0, if lit { 127 } else { 0 }),
+            _ => return,
+        };
+        let (channel, number) = match g.along {
+            Along::Channel => (g.channel + control.index, g.number),
+            Along::Number => (g.channel, g.number + control.index),
+        };
+        for bank in 0..g.banks {
+            send(&[status | (channel - 1), number + bank * g.bank_step, value]);
+        }
     }
 
     pub fn groups(&self) -> &[Group] {
@@ -281,6 +411,15 @@ impl Profile {
                         (value != 0 && value != 64)
                             .then_some(ControlEvent::Relative { control, delta })
                     }
+                    Encoding::RelativeSignedBit => {
+                        let steps = (value & 0x3F) as i8;
+                        let delta = if value & 0x40 == 0 { steps } else { -steps };
+                        (steps != 0).then_some(ControlEvent::Relative { control, delta })
+                    }
+                    Encoding::RelativeBinaryOffset => {
+                        let delta = (i16::from(value.min(127)) - 64) as i8;
+                        (delta != 0).then_some(ControlEvent::Relative { control, delta })
+                    }
                     Encoding::RelativeStep if Some(value) == group.up => {
                         Some(ControlEvent::Relative { control, delta: 1 })
                     }
@@ -326,6 +465,19 @@ impl Profile {
             {
                 [0xB0 | ch, number, (delta.clamp(-63, 63) as u8) & 0x7F]
             }
+            (Encoding::RelativeSignedBit, ControlEvent::Relative { delta, .. }) if delta != 0 => {
+                let steps = delta.unsigned_abs().min(63);
+                [0xB0 | ch, number, steps | if delta < 0 { 0x40 } else { 0 }]
+            }
+            (Encoding::RelativeBinaryOffset, ControlEvent::Relative { delta, .. })
+                if delta != 0 =>
+            {
+                [
+                    0xB0 | ch,
+                    number,
+                    (64 + i16::from(delta.clamp(-63, 63))) as u8,
+                ]
+            }
             (Encoding::RelativeStep, ControlEvent::Relative { delta, .. }) if delta != 0 => {
                 [0xB0 | ch, number, if delta > 0 { g.up? } else { g.down? }]
             }
@@ -365,6 +517,18 @@ mod tests {
         number = 16
 
         [[control]]
+        name = "signed"
+        encoding = "relative_signed_bit"
+        channel = 3
+        number = 16
+
+        [[control]]
+        name = "offset"
+        encoding = "relative_binary_offset"
+        channel = 3
+        number = 17
+
+        [[control]]
         name = "nav"
         encoding = "relative_step"
         channel = 2
@@ -385,6 +549,56 @@ mod tests {
 
     fn decode(p: &Profile, bytes: &[u8]) -> Option<ControlEvent> {
         p.decode(&Message::parse(bytes).unwrap())
+    }
+
+    /// The two conventions the Keypad Pro does not use; no device here
+    /// has confirmed them.
+    #[test]
+    fn the_other_relative_conventions_count_steps_each_way() {
+        let p = toy();
+        let step = |group: &str, value| match decode(
+            &p,
+            &[0xB2, p.group_of(p.control(group, 0).unwrap()).number, value],
+        ) {
+            Some(ControlEvent::Relative { delta, .. }) => Some(delta),
+            None => None,
+            other => panic!("not a turn: {other:?}"),
+        };
+        // Signed bit: bit 6 says counter-clockwise, the rest counts.
+        assert_eq!(
+            [
+                step("signed", 1),
+                step("signed", 3),
+                step("signed", 0x41),
+                step("signed", 0x45)
+            ],
+            [Some(1), Some(3), Some(-1), Some(-5)]
+        );
+        assert_eq!([step("signed", 0), step("signed", 0x40)], [None, None]);
+        // Binary offset: 64 is rest.
+        assert_eq!(
+            [
+                step("offset", 65),
+                step("offset", 70),
+                step("offset", 63),
+                step("offset", 60)
+            ],
+            [Some(1), Some(6), Some(-1), Some(-4)]
+        );
+        assert_eq!(step("offset", 64), None);
+        // And back, for the mock.
+        for group in ["signed", "offset"] {
+            for delta in [-63_i8, -2, 1, 63] {
+                let control = p.control(group, 0).unwrap();
+                let bytes = p
+                    .encode(&ControlEvent::Relative { control, delta })
+                    .unwrap();
+                assert_eq!(
+                    decode(&p, &bytes),
+                    Some(ControlEvent::Relative { control, delta })
+                );
+            }
+        }
     }
 
     #[test]

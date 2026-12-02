@@ -4,7 +4,7 @@
 //! bytes -> midi::Message -> profile::Profile::decode -> event::ControlEvent
 //!       -> mapping::Mapper::handle -> mapping::Command -> (the application)
 //! (the application) -> feedback::Surface -> feedback::Differ -> FeedbackOp
-//!       -> keypad_pro::encode -> bytes
+//!       -> profile::Profile::show -> bytes
 //! ```
 //!
 //! Everything here is pure logic: no device I/O, no audio, no threads. A
@@ -17,7 +17,6 @@
 
 pub mod event;
 pub mod feedback;
-pub mod keypad_pro;
 pub mod mapping;
 pub mod midi;
 pub mod mock;
