@@ -23,14 +23,15 @@
 //!
 //! shortcut: reads ALSA's raw MIDI device node, so Linux only, one port,
 //! held exclusively; move to midir behind `transport` when another
-//! platform needs it. Of the feedback only the pads' lights are sent.
+//! platform needs it.
 
 mod ui;
 
 use std::fmt::Write as _;
 use std::io::{Read, Write as _};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 
 use mstudio_control::event::ControlEvent;
 use mstudio_control::feedback::{Differ, Light, Meaning, Motion, Surface};
@@ -398,24 +399,48 @@ fn main() -> ExitCode {
     if let Ok(out) = &mut lights {
         let _ = out.write_all(&keypad_pro::ENTER_DAW_MODE);
     }
-    let mut show = |surface: &Surface| {
+    let mut show = |differ: &mut Differ, surface: &Surface, budget: usize| {
         let Ok(out) = &mut lights else { return };
-        differ.flush(surface, usize::MAX, |op| {
+        differ.flush(surface, budget, |op| {
             keypad_pro::encode(&profile, &op, |bytes| {
                 let _ = out.write_all(bytes);
             });
         });
     };
-    show(&surface);
+    show(&mut differ, &surface, usize::MAX);
+    // The display, apart from the lights: it takes one row a tick, as
+    // Bitwig's script sends it, and no faster.
+    const TICK: Duration = Duration::from_millis(35);
+    let mut screen = Surface::default();
+    let mut screen_differ = Differ::new();
+    let mut screen_at = Instant::now();
+    // The last parameter moved, and where to.
+    let mut moved = (String::new(), String::new());
 
+    // The port is read on a thread of its own, so that this one wakes on
+    // the tick as well as on a message.
+    let (chunks, incoming) = std::sync::mpsc::sync_channel(64);
+    std::thread::spawn(move || {
+        let mut bytes = [0_u8; 64];
+        while let Ok(read @ 1..) = midi.read(&mut bytes) {
+            if chunks.send((bytes, read)).is_err() {
+                break;
+            }
+        }
+    });
     let mut framer = Framer::default();
-    let mut bytes = [0_u8; 64];
     loop {
-        let read = match midi.read(&mut bytes) {
-            Ok(0) => return ExitCode::SUCCESS,
-            Ok(read) => read,
-            Err(err) => {
-                eprintln!("{port}: {err}");
+        let mode = &mapper.modes()[usize::from(mapper.mode())];
+        screen.lines = vec![mode.clone(), name.clone(), moved.0.clone(), moved.1.clone()];
+        if screen_at.elapsed() >= TICK {
+            show(&mut screen_differ, &screen, 1);
+            screen_at = Instant::now();
+        }
+        let (bytes, read) = match incoming.recv_timeout(TICK) {
+            Ok(chunk) => chunk,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                eprintln!("{port}: the device is gone");
                 return ExitCode::FAILURE;
             }
         };
@@ -471,6 +496,7 @@ fn main() -> ExitCode {
                         let (wire, told) = &mut wires[usize::from(param.0)];
                         let name = &mapper.params()[usize::from(param.0)].name;
                         let _ = write!(trace, ",\"param\":{},\"value\":{value}", ui::js(name));
+                        moved = (name.clone(), format!("{value:.2}"));
                         match *wire {
                             // A bus's fader is heard through its switches.
                             Some(Wire::Set(Target::Bus(bus), Param::Gain)) => {
@@ -533,7 +559,7 @@ fn main() -> ExitCode {
                 };
                 let mode = &mapper.modes()[usize::from(mapper.mode())];
                 paint(&mut surface, &profile, mode, &mix);
-                show(&surface);
+                show(&mut differ, &surface, usize::MAX);
                 event
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.

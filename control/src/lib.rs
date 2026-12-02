@@ -13,7 +13,7 @@
 //! and `mappings/`; nothing about that device is compiled in.
 //!
 //! What is deliberately missing: a MIDI transport backend (the studio reads
-//! and writes ALSA's raw port itself), and the device's display.
+//! and writes ALSA's raw port itself).
 
 pub mod event;
 pub mod feedback;
