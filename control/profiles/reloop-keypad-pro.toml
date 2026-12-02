@@ -29,6 +29,8 @@ encoding = "note"
 channel = 10
 number = 32
 count = 16
+banks = 4
+bank_step = 16
 source = "B+R. Velocity and polyphonic aftertouch: B passes A9 (poly pressure, ch 10) to the DAW, so it expects it; unseen. B declares 64 pads, notes 32-95: probably four banks of 16; only the first is here. Physical order of the 16 notes on the 2x8 grid: unknown."
 
 # ------------------------------------------- the eight channel strips
@@ -42,6 +44,8 @@ channel = 2
 number = 16
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B (relative 2s complement) + R (left 127, right 1). Whether a fast turn sends larger steps: unknown."
 
 [[control]]
@@ -51,6 +55,8 @@ channel = 2
 number = 17
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B+R, both call it send 1. Whether this is a second physical row of knobs or the encoder on another layer: unknown (retailers disagree on 8 or 24 rotaries)."
 
 [[control]]
@@ -60,6 +66,8 @@ channel = 2
 number = 18
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B+R, send 2. As knob_a."
 
 [[control]]
@@ -69,6 +77,8 @@ channel = 2
 number = 19
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B (track select) + R (calls it Group). 127 down, 0 up."
 
 [[control]]
@@ -78,6 +88,8 @@ channel = 2
 number = 20
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B+R."
 
 [[control]]
@@ -87,6 +99,8 @@ channel = 2
 number = 21
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B+R."
 
 [[control]]
@@ -96,6 +110,8 @@ channel = 2
 number = 22
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B only (pan knob press)."
 
 [[control]]
@@ -105,6 +121,8 @@ channel = 2
 number = 23
 count = 8
 along = "channel"
+banks = 4
+bank_step = 8
 source = "B+R. Seven bits (0-127) as far as either source shows; real resolution and dead zones: unknown."
 
 [[control]]
@@ -114,6 +132,8 @@ channel = 2
 number = 48
 count = 8
 along = "channel"
+banks = 4
+bank_step = 3
 source = "B only (shifted strip button 1)."
 
 [[control]]
@@ -123,6 +143,8 @@ channel = 2
 number = 49
 count = 8
 along = "channel"
+banks = 4
+bank_step = 3
 source = "B (mute) + R (Mute)."
 
 [[control]]
@@ -132,6 +154,8 @@ channel = 2
 number = 50
 count = 8
 along = "channel"
+banks = 4
+bank_step = 3
 source = "B (stop) + R (Stop)."
 
 # -------------------------------------------------------------- master
@@ -143,6 +167,14 @@ number = 7
 source = "B+R. Controller 7 on channel 1 is also plain MIDI channel volume."
 
 # ------------------------------------------ navigation and transport
+[[control]]
+name = "strip_bank"
+encoding = "button"
+channel = 2
+number = 122
+count = 4
+source = "Captured 2026-12-02, in neither reference as such. VIEW steps through the four strip banks; the device sends the new bank's controller (122 for bank 1 to 125 for bank 4) at 127, and the same one closes its answer to the host's hello. B reads 122 as 'device ready': that is bank 1 being current."
+
 [[control]]
 name = "nav"
 encoding = "relative_step"

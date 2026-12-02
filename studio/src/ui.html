@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mstudio debug</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --line:#333842; --ink:#e6e8ec; --dim:#8b93a1;
+          --hit:#ffd400; --ask:#ff3b3b; --ok:#3ecf7a; --new:#4aa8ff; --bad:#ff8a3b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, sans-serif; }
+  header { display:flex; gap:18px; align-items:center; padding:8px 16px; background:var(--panel);
+           border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header b { font-size:15px; } .dim { color:var(--dim); }
+  #meter { width:160px; height:10px; background:#000; border:1px solid var(--line); margin-left:auto; }
+  #meter i { display:block; height:100%; width:0; background:var(--ok); }
+  main { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:14px; padding:14px; }
+  @media (max-width:1000px) { main { grid-template-columns:1fr; } }
+  section > div, section > svg { background:var(--panel); border:1px solid var(--line); border-radius:6px; }
+  #guide { padding:14px 16px; margin-bottom:12px; }
+  #gtext { font-size:24px; font-weight:700; min-height:34px; }
+  #gsub { color:var(--dim); font-size:16px; min-height:24px; margin:2px 0 10px; }
+  button { background:#2a2f39; color:var(--ink); border:1px solid var(--line); border-radius:4px;
+           padding:6px 12px; font:inherit; cursor:pointer; margin:0 6px 6px 0; }
+  button:hover { border-color:var(--dim); } button:disabled { opacity:.4; cursor:default; }
+  progress { width:100%; height:6px; }
+  svg { width:100%; display:block; }
+  .body { fill:#0b0c0e; stroke:#444; } .c { fill:#2b2f37; stroke:#6b7280; stroke-width:1; }
+  .pad { fill:#22252b; stroke:#8a6fd1; stroke-width:1.5; } .white { fill:#f2f2f2; stroke:#777; }
+  .black { fill:#111; stroke:#555; } .track { fill:#090a0c; stroke:#444; } .tick { stroke:#cfd3da; stroke-width:2; }
+  .lbl { fill:#9aa1ad; font-size:7px; text-anchor:middle; pointer-events:none; }
+  .hit { fill:var(--hit) !important; }
+  .ask { stroke:var(--ask) !important; stroke-width:4 !important; animation:pulse .7s infinite alternate; }
+  .seen { stroke:var(--ok); stroke-width:2; }
+  @keyframes pulse { to { stroke-opacity:.25; } }
+  h3 { margin:14px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  h3:first-child { margin-top:0; }
+  .box { padding:8px 10px; max-height:260px; overflow:auto; }
+  table { border-collapse:collapse; width:100%; font:12px ui-monospace, monospace; }
+  td { padding:2px 6px; border-bottom:1px solid #262a32; vertical-align:top; word-break:break-word; }
+  .p { display:grid; grid-template-columns:150px 1fr 60px; gap:8px; align-items:center;
+       font:12px ui-monospace, monospace; padding:1px 0; }
+  .p.off { color:var(--dim); } .bar { height:6px; background:#000; } .bar i { display:block; height:100%; background:var(--new); }
+  .p.moved { color:var(--hit); }
+  .ok { color:var(--ok); } .new { color:var(--new); } .bad { color:var(--bad); }
+</style>
+<header>
+  <b>mstudio</b>
+  <span id="info" class="dim"></span>
+  <span>mode <b id="mode">?</b></span>
+  <span>strip bank <b id="bank">?</b></span>
+  <span id="link" class="bad">connecting</span>
+  <div id="meter" title="what the studio renders"><i></i></div>
+</header>
+<main>
+  <section>
+    <div id="guide">
+      <div id="gtext">Move anything: it lights up here.</div>
+      <div id="gsub">Or start a guided walk through the controls.</div>
+      <button id="quick">Guided walk: one strip, pads, the rest</button>
+      <button id="all">Guided walk: everything</button>
+      <button id="redo" disabled>Redo this one</button>
+      <button id="skip" disabled>Skip</button>
+      <button id="stop" disabled>Stop and save</button>
+      <progress id="prog" value="0" max="1"></progress>
+    </div>
+    <svg id="kp" viewBox="50 15 630 495"></svg>
+  </section>
+  <section>
+    <h3>Live: bytes, control, command, what the engine got</h3>
+    <div class="box"><table id="trace"></table></div>
+    <h3>Parameters of the mapping (grey: nothing in the engine yet)</h3>
+    <div class="box" id="params"></div>
+    <h3>Sent by the device, not in the profile</h3>
+    <div class="box"><table id="unknown"></table></div>
+    <h3>Findings of the walk</h3>
+    <div class="box"><table id="found"></table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const HOW = {
+  turn: 'Turn it a few clicks right, then left.', push: 'Push the knob down once.',
+  sweep: 'Turn it fully left, then fully right.', slide: 'Slide it to the bottom, then to the top.',
+  press: 'Press it once.', shift: 'Hold SHIFT and press it once.', shiftturn: 'Hold SHIFT and turn it a few clicks.',
+  hit: 'Hit it once.', wheel: 'Push it fully up, then down, then let go.',
+};
+
+// Every physical control: where it is drawn and how to move it. An id is
+// `group:index` of the profile, or `x:name` for what the profile lacks.
+// `on` borrows another control's shape (a push, a shifted layer).
+const L = [];
+const add = o => L.push(o);
+for (let n = 0; n < 8; n++) {
+  const x = 184 + 64 * n, s = `Strip ${n + 1}`;
+  add({id:`encoder:${n}`, shape:'knob', x, y:45, r:13, label:`${s}: big top knob`, how:'turn', strip:n});
+  add({id:`encoder_push:${n}`, on:`encoder:${n}`, label:`${s}: big top knob, pushed down`, how:'push', strip:n});
+  add({id:`knob_a:${n}`, shape:'knob', x:x-16, y:78, r:10, label:`${s}: lower-left knob`, how:'sweep', strip:n});
+  add({id:`knob_b:${n}`, shape:'knob', x:x+14, y:78, r:10, label:`${s}: lower-right knob`, how:'sweep', strip:n});
+  add({id:`strip_select:${n}`, shape:'btn', x:x-25, y:102, w:20, h:20, t:n+1, label:`${s}: white button ${n + 1}`, how:'press', strip:n});
+  add({id:`strip_solo:${n}`, shape:'btn', x:x-25, y:128, w:20, h:20, t:'solo', label:`${s}: blue SOLO button`, how:'press', strip:n});
+  add({id:`strip_arm:${n}`, shape:'btn', x:x-25, y:155, w:20, h:20, t:'●', label:`${s}: red button`, how:'press', strip:n});
+  add({id:`strip_shift_a:${n}`, on:`strip_select:${n}`, label:`${s}: SHIFT + white button ${n + 1}`, how:'shift', strip:n});
+  add({id:`strip_shift_b:${n}`, on:`strip_solo:${n}`, label:`${s}: SHIFT + blue SOLO button`, how:'shift', strip:n});
+  add({id:`strip_shift_c:${n}`, on:`strip_arm:${n}`, label:`${s}: SHIFT + red button`, how:'shift', strip:n});
+  add({id:`fader:${n}`, shape:'fader', x:x+16, y:104, h:70, label:`${s}: fader`, how:'slide', strip:n});
+}
+add({id:'master_fader:0', shape:'fader', x:105, y:104, h:70, label:'Master volume fader', how:'slide'});
+const left = [['play:0','▶','Play'], ['stop:0','■','Stop'], ['record:0','●','Record'], ['loop:0','⟲','Loop'],
+  ['x:zoom_out','−','Zoom out (magnifier, left)'], ['x:zoom_in','+','Zoom in (magnifier, right)'],
+  ['x:automate','auto','Automate'], ['metronome:0','metr','Metronome'], ['x:view','view','Scene / View'], ['tap:0','tap','Tap']];
+left.forEach(([id, t, label], i) => add({id, shape:'btn', x:73 + 37 * (i % 2), w:28, h:19, t, label, how:'press',
+  y:[190, 219, 247, 284, 311][i >> 1]}));
+[['scene_launch:0','play:0','Play'], ['stop_all:0','stop:0','Stop'], ['overdub:0','record:0','Record'], ['undo:0','loop:0','Loop']]
+  .forEach(([id, on, name]) => add({id, on, label:`SHIFT + ${name}`, how:'shift'}));
+add({id:'shift:0', shape:'btn', x:158, y:316, w:22, h:20, t:'shift', label:'SHIFT', how:'press'});
+add({id:'nav:0', shape:'knob', x:287, y:326, r:13, label:'Navigation knob (next to the screen)', how:'turn'});
+add({id:'nav_push:0', on:'nav:0', label:'Navigation knob, pushed down', how:'push'});
+add({id:'nav_shifted:0', on:'nav:0', label:'SHIFT + navigation knob', how:'shiftturn'});
+[['perform:0',309,22,'perf','PERFORM'], ['x:bluetooth',365,22,'bt','Bluetooth'], ['x:reset',393,22,'reset','RESET'],
+ ['x:cc',421,22,'cc','CC'], ['custom:0',449,22,'clip','CLIP LAUNCH'], ['x:arp',506,22,'arp','ARP'], ['x:sus',534,22,'sus','SUS'],
+ ['x:vel',562,22,'vel','VEL'], ['x:oct_down',591,28,'oct−','OCT down'], ['x:oct_up',624,28,'oct+','OCT up']]
+  .forEach(([id, x, w, t, label]) => add({id, shape:'btn', x, y:316, w, h:20, t, label:`${label} button`, how:'press'}));
+for (let n = 0; n < 16; n++)
+  add({id:`pad:${n}`, shape:'pad', x:158 + 64.5 * (n % 8), y:n < 8 ? 192 : 251, w:46, h:46, t:n + 1, label:`Pad ${n + 1}`, how:'hit'});
+add({id:'x:pitch', shape:'btn', x:80, y:398, w:16, h:56, t:'', label:'Pitch wheel (left wheel)', how:'wheel'});
+add({id:'x:mod', shape:'btn', x:114, y:398, w:16, h:56, t:'', label:'Modulation wheel (right wheel)', how:'wheel'});
+add({id:'key:48', label:'Lowest key', how:'press'});
+add({id:'key:72', label:'Highest key', how:'press'});
+
+// ---------------------------------------------------------------- drawing
+const kp = $('kp');
+const el = (tag, attrs, text) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return kp.appendChild(e);
+};
+el('rect', {class:'body', x:58, y:22, width:612, height:482, rx:10});
+el('rect', {class:'track', x:205, y:313, width:46, height:26});
+el('text', {class:'lbl', x:228, y:329}, 'screen');
+const moving = {};  // id -> the part that shows a value
+for (const c of L) {
+  if (c.shape === 'knob') {
+    el('circle', {class:'c', id:'c-' + c.id, cx:c.x, cy:c.y, r:c.r});
+    moving[c.id] = el('line', {class:'tick', x1:c.x, y1:c.y - c.r + 2, x2:c.x, y2:c.y - 2});
+    moving[c.id].turn = 0;
+  } else if (c.shape === 'fader') {
+    el('rect', {class:'track', x:c.x - 3, y:c.y, width:6, height:c.h});
+    moving[c.id] = el('rect', {class:'c', id:'c-' + c.id, x:c.x - 8, y:c.y + c.h - 12, width:16, height:12, rx:2});
+  } else if (c.shape) {
+    el('rect', {class:c.shape === 'pad' ? 'pad' : 'c', id:'c-' + c.id, x:c.x, y:c.y, width:c.w, height:c.h, rx:3});
+    el('text', {class:'lbl', x:c.x + c.w / 2, y:c.y + c.h / 2 + 3}, c.t);
+  }
+}
+// 25 keys from C3 (48): fifteen white, ten black.
+const whites = [0, 2, 4, 5, 7, 9, 11];
+for (let i = 0; i < 15; i++)
+  el('rect', {class:'white', id:`c-key:${48 + 12 * Math.floor(i / 7) + whites[i % 7]}`, x:164 + 32.4 * i, y:365, width:32.4, height:133});
+for (let i = 0; i < 14; i++)
+  if (![2, 6].includes(i % 7))
+    el('rect', {class:'black', id:`c-key:${49 + 12 * Math.floor(i / 7) + whites[i % 7]}`, x:164 + 32.4 * (i + 1) - 9, y:365, width:18, height:85});
+
+const byId = Object.fromEntries(L.map(c => [c.id, c]));
+const shapeOf = id => document.getElementById('c-' + ((byId[id] || {}).on || id));
+function flash(id) {
+  const e = shapeOf(id);
+  if (!e) return;
+  e.classList.add('hit', 'seen');
+  clearTimeout(e.t);
+  e.t = setTimeout(() => e.classList.remove('hit'), 220);
+}
+function show(id, raw) {  // a value on a knob or fader
+  const c = byId[id], m = moving[id];
+  if (!c || !m) return;
+  const v = raw[2];
+  if (c.shape === 'fader') m.setAttribute('y', c.y + (1 - v / 127) * (c.h - 12));
+  else {
+    m.turn = c.how === 'turn' ? m.turn + (v < 64 ? v : v - 128) * 15 : -135 + 270 * v / 127;
+    m.setAttribute('transform', `rotate(${m.turn} ${c.x} ${c.y})`);
+  }
+}
+let asked = [];
+function ask(ids) {
+  asked.forEach(e => e.classList.remove('ask'));
+  asked = ids.map(shapeOf).filter(Boolean);
+  asked.forEach(e => e.classList.add('ask'));
+}
+
+// ------------------------------------------------------------------ state
+let state = {groups:[], params:[], modes:[]};
+const groups = {};
+function expected(id) {  // what the profile says this control sends
+  const [name, index] = id.split(':'), g = groups[name];
+  if (!g) return null;
+  const i = +index, ch = g.channel + (g.along === 'Channel' ? i : 0), num = g.number + (g.along === 'Number' ? i : 0);
+  return `${g.encoding === 'Note' ? 'note' : 'cc'} ch${ch} #${num}`;
+}
+function sig(raw) {
+  const kind = raw[0] >> 4, ch = (raw[0] & 15) + 1;
+  if (kind === 8 || kind === 9) return `note ch${ch} #${raw[1]}`;
+  if (kind === 11) return `cc ch${ch} #${raw[1]}`;
+  if (kind === 14) return `bend ch${ch}`;
+  return 'status 0x' + raw[0].toString(16);
+}
+fetch('/state').then(r => r.json()).then(s => {
+  state = s;
+  s.groups.forEach(g => groups[g.name] = g);
+  $('info').textContent = `${s.device} (profile ${s.status.toLowerCase()}) on ${s.port} · playing ${s.instrument} · ${s.rate} Hz`;
+  $('mode').textContent = s.modes[s.mode];
+  $('params').replaceChildren(...s.params.map(p => {
+    const row = document.createElement('div');
+    row.className = 'p' + (p.wired ? '' : ' off');
+    row.id = 'p-' + p.name;
+    row.innerHTML = '<span></span><div class="bar"><i></i></div><span></span>';
+    row.children[0].textContent = p.name;
+    row.min = p.min; row.max = p.max;
+    setParam(row, p.value);
+    return row;
+  }));
+});
+function setParam(row, value) {
+  row.querySelector('i').style.width = 100 * (value - row.min) / ((row.max - row.min) || 1) + '%';
+  row.children[2].textContent = (+value).toFixed(2);
+}
+
+// ------------------------------------------------------------------- live
+const unknown = new Map();
+function row(table, cells, cls) {
+  const tr = table.insertRow(0);
+  cells.forEach(text => tr.insertCell().textContent = text);
+  if (cls) tr.className = cls;
+  while (table.rows.length > 60) table.deleteRow(-1);
+  return tr;
+}
+function onMessage(m) {
+  const raw = m.raw, hex = raw.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  const kind = raw[0] >> 4, ch = (raw[0] & 15) + 1;
+  let id = m.group ? `${m.group}:${m.index}` : null;
+  if (!id && (kind === 8 || kind === 9)) id = `key:${raw[1]}`;
+  if (!id && kind === 14) id = 'x:pitch';
+  if (!id && kind === 11 && raw[1] === 1 && ch === 1) id = 'x:mod';
+  if (id) { flash(id); if (m.group) show(id, raw); }
+  row($('trace'), [hex, m.control || sig(raw), m.command || '', m.engine || (m.dropped ? 'DROPPED' : '')]);
+  if (m.param) {
+    const p = $('p-' + m.param);
+    if (p) { setParam(p, m.value); p.classList.add('moved'); p.scrollIntoView({block:'nearest'}); }
+  }
+  if (m.mode !== undefined) $('mode').textContent = state.modes[m.mode];
+  if (m.group === 'strip_bank' && raw[2]) $('bank').textContent = m.index + 1;  // VIEW was pressed
+  if (m.unknown) {
+    const s = sig(raw);
+    unknown.set(s, (unknown.get(s) || 0) + 1);
+    $('unknown').replaceChildren();
+    [...unknown].forEach(([s, n]) => row($('unknown'), [s, n + ' times']));
+  }
+  walkHeard(id, raw);
+}
+const events = new EventSource('/events');
+events.onopen = () => { $('link').textContent = 'live'; $('link').className = 'ok'; };
+events.onerror = () => { $('link').textContent = 'mstudio is not running'; $('link').className = 'bad'; };
+events.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.level !== undefined) return void ($('meter').firstChild.style.width = Math.min(100, m.level * 100) + '%');
+  if (m.guide) {  // a person at the other end points at something
+    if (walk) return;
+    $('gtext').textContent = m.guide.text || 'Move the control in red.';
+    $('gsub').textContent = byId[m.guide.control] ? byId[m.guide.control].label : m.guide.control;
+    return ask(m.guide.control ? [m.guide.control] : []);
+  }
+  onMessage(m);
+};
+
+// ------------------------------------------------------- the guided walk
+// One control at a time: ask, listen, and move on after a second and a
+// half of silence. What arrived is compared with the profile.
+let walk = null;
+const QUIET = 1500;
+function start(steps) {
+  walk = {steps, at:0, done:[], timer:null, got:null};
+  $('found').replaceChildren();
+  ['redo', 'skip', 'stop'].forEach(b => $(b).disabled = false);
+  step();
+}
+function step() {
+  clearTimeout(walk.timer);
+  if (walk.at >= walk.steps.length) return finish();
+  const c = walk.steps[walk.at];
+  walk.got = {ids:new Set(), sigs:new Map()};
+  $('gtext').textContent = c.label;
+  $('gsub').textContent = `${HOW[c.how]}   (${walk.at + 1} of ${walk.steps.length})`;
+  $('prog').max = walk.steps.length; $('prog').value = walk.at;
+  ask(c.how.startsWith('shift') ? [c.id, 'shift:0'] : [c.id]);
+}
+function walkHeard(id, raw) {
+  if (!walk) return;
+  const want = walk.steps[walk.at].id;
+  // Holding SHIFT speaks too: not this step's news, unless SHIFT is the step.
+  if (id === 'shift:0' && want !== 'shift:0') return;
+  if (id) walk.got.ids.add(id);
+  const s = sig(raw), seen = walk.got.sigs.get(s) || {count:0, min:127, max:0};
+  const v = raw.length > 2 ? raw[2] : raw[1];
+  walk.got.sigs.set(s, {count:seen.count + 1, min:Math.min(seen.min, v), max:Math.max(seen.max, v)});
+  clearTimeout(walk.timer);
+  walk.timer = setTimeout(close, QUIET);
+}
+function close() {  // this step is over
+  const c = walk.steps[walk.at], want = expected(c.id), got = [...walk.got.sigs].map(([sig, v]) => ({sig, ...v}));
+  let verdict = 'nothing';
+  if (got.length) verdict = !want ? 'new' : walk.got.ids.has(c.id) ? 'as profile' : 'differs';
+  walk.done[walk.at] = {id:c.id, label:c.label, expected:want, verdict, got};
+  const cls = {'as profile':'ok', new:'new', differs:'bad', nothing:'dim'}[verdict];
+  row($('found'), [c.label, verdict, want || 'not in the profile',
+    got.map(g => `${g.sig} ×${g.count} [${g.min}..${g.max}]`).join(', ')], cls);
+  walk.at++;
+  step();
+}
+function finish() {
+  clearTimeout(walk.timer);
+  const done = walk.done.filter(Boolean);
+  walk = null;
+  ask([]);
+  ['redo', 'skip', 'stop'].forEach(b => $(b).disabled = true);
+  $('prog').value = $('prog').max;
+  $('gtext').textContent = 'Saving…';
+  const body = JSON.stringify({device:state.device, port:state.port, when:new Date().toISOString(),
+    steps:done, unknown:[...unknown].map(([sig, count]) => ({sig, count}))}, null, 1);
+  fetch('/result', {method:'POST', body}).then(r => r.text()).then(path => {
+    $('gtext').textContent = `Done: ${done.length} controls.`;
+    $('gsub').textContent = 'Saved to ' + path;
+  }).catch(() => { $('gtext').textContent = 'Could not save: is mstudio still running?'; });
+}
+$('quick').onclick = () => start(L.filter(c => c.strip === undefined || c.strip === 0));
+$('all').onclick = () => {  // by kind across the strips, so the hand moves along a row
+  const order = c => c.strip === undefined ? 1e6 : L.findIndex(o => o.id.split(':')[0] === c.id.split(':')[0]);
+  start(L.map((c, i) => [order(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(t => t[2]));
+};
+$('redo').onclick = () => walk && step();
+$('skip').onclick = () => walk && close();
+$('stop').onclick = () => walk && finish();
+</script>
+</html>

@@ -53,7 +53,15 @@ fn the_profile_is_what_both_references_give() {
             velocity: 127
         })
     );
-    assert_eq!(decode([0x99, 48, 127]), None);
+    // Banks: the same controls on other numbers. The device was seen on
+    // pad notes 48 and 64-73, and reporting its faders on controller 39.
+    let pressed = |bytes| decode(bytes).map(|event| event.control());
+    assert_eq!(pressed([0x99, 48, 127]), p.control("pad", 0));
+    assert_eq!(pressed([0x99, 95, 127]), p.control("pad", 15));
+    assert_eq!(decode([0x99, 96, 127]), None);
+    assert_eq!(pressed([0xB1, 39, 64]), p.control("fader", 0));
+    assert_eq!(pressed([0xB8, 34, 64]), p.control("knob_b", 7));
+    assert_eq!(pressed([0xB1, 59, 127]), p.control("strip_shift_c", 0));
     // Strips: channel 2 is strip 1, channel 9 strip 8; fader is controller 23.
     assert_eq!(
         decode([0xB1, 23, 64]),
@@ -120,7 +128,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
         })
     );
 
-    let to_mixer = play(&mock, &mut mapper, mock.press("strip_select", 1, 127));
+    let to_mixer = play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
     assert_eq!(to_mixer, Some(Command::Mode { mode: 1 }));
     assert_eq!(mapper.modes()[1], "mixer");
     let bus1 = mapper.param("bus.1.gain").unwrap();
@@ -131,13 +139,13 @@ fn the_same_fader_means_something_else_in_each_mode() {
             value: -60.0
         })
     );
-    // In the mixer the select buttons select; `custom` is the way out.
+    // In the mixer the select buttons select; bank 1 is the way out.
     assert!(matches!(
         play(&mock, &mut mapper, mock.press("strip_select", 0, 127)),
         Some(Command::Invoke { .. })
     ));
     assert_eq!(
-        play(&mock, &mut mapper, mock.press("custom", 0, 127)),
+        play(&mock, &mut mapper, mock.press("strip_bank", 0, 127)),
         Some(Command::Mode { mode: 0 })
     );
 }
@@ -145,7 +153,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
 #[test]
 fn an_encoder_walks_its_parameter_and_stops_at_the_ends() {
     let (mock, mut mapper) = setup();
-    play(&mock, &mut mapper, mock.press("strip_select", 1, 127));
+    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
     let pan = mapper.param("bus.3.pan").unwrap();
     let step = |m: &mut Mapper, delta| play(&mock, m, mock.turn("encoder", 2, delta));
     match step(&mut mapper, 5) {
