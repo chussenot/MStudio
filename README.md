@@ -22,6 +22,22 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 | `studio/` | `mstudio`, the binary: plays Sonomorph's live studio from the Reloop Keypad Pro, through `control/`'s profile and mapping. `mise run play` (Linux; needs a Sonomorph checkout next to this repository). While it plays it serves a debug page on <http://127.0.0.1:7878>: the surface drawn, every message and what the engine got from it, and a guided walk through the controls that checks each against the profile and saves what it found under `captures/`. |
 | `docs/hardware/reloop-keypad-pro/` | The Reloop Keypad Pro: architecture, control modes, protocol notes, the investigation, and the first captures from the device. Written before the device arrived; only its README's opening note and `captures/` are from hardware. |
 
+## The Keypad Pro, as the studio plays it
+
+![The Reloop Keypad Pro's controls: eight strips, sixteen pads, transport buttons, two wheels and twenty-five keys](docs/hardware/reloop-keypad-pro/keypad.svg)
+
+`mise run play` starts `mstudio`. The drawing is the one its debug page
+lights up as the controls move.
+
+| Control | Does |
+|---|---|
+| Keys, the two wheels | Play the chosen instrument (`--instrument`), open its filter, bend its pitch. |
+| Pads | Strike the drum machine. Each drum has its colour; a pad brightens while it is held. |
+| `view` | Steps through the device's four strip banks, each a mode: instrument, mixer, design, performance. The bank's LED shows the mode. |
+| The eight strips | What the mode says. In the mixer: a bus each, with its fader, sends, solo, and mute on shift + solo. |
+| Master fader | The master's gain. |
+| Screen | The mode, the instrument, the last parameter moved and its value. |
+
 ## Render
 
 ```sh
