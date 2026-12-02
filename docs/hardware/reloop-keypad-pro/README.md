@@ -19,7 +19,9 @@ labels:
 > INVESTIGATION.md is run. And Sonomorph can now be played in real time
 > (`advanced::LiveOutput`: live notes, parameters and sends), which is
 > route C of ARCHITECTURE.md §4. `studio/` is the application built on it:
-> `mise run play`. The rest of these documents has not been revised.
+> `mise run play`. It reaches the device through midir, over USB or
+> Bluetooth ([BLUETOOTH.md](BLUETOOTH.md)), and lights it. The rest of
+> these documents has not been revised.
 
 ## Read this first: three findings that shape everything
 
@@ -78,6 +80,7 @@ thing to check against this table.
 | [PROTOCOL.md](PROTOCOL.md) | Every message known, by source, and the numbered unknowns. |
 | [INVESTIGATION.md](INVESTIGATION.md) | What to run the day the device arrives. |
 | [REFERENCES.md](REFERENCES.md) | Sources, commits, licences, and the dependency decisions. |
+| [BLUETOOTH.md](BLUETOOTH.md) | The device over Bluetooth, from the hardware: pairing, how Linux shows it, playing, what fails and why. |
 | `captures/` | Empty. Where the investigation's traces go. |
 | `control/` | The Rust crate `mstudio-control`: MIDI parsing, device profiles, mapping, feedback diff, a bounded inbox, a mock controller. 26 tests. |
 | `control/profiles/reloop-keypad-pro.toml` | The device's input, as data, every line sourced. `status = "unverified"`. |

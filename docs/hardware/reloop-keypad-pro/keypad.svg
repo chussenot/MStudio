@@ -238,7 +238,7 @@
 <text class="lbl" x="124" y="296.5">metr</text>
 <rect class="c" x="73" y="311" width="28" height="19" rx="3">
 </rect>
-<text class="lbl" x="87" y="323.5">view</text>
+<text class="lbl" x="87" y="323.5">scene</text>
 <rect class="c" x="110" y="311" width="28" height="19" rx="3">
 </rect>
 <text class="lbl" x="124" y="323.5">tap</text>
