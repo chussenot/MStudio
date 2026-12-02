@@ -168,6 +168,14 @@ source = "B+R. Controller 7 on channel 1 is also plain MIDI channel volume."
 
 # ------------------------------------------ navigation and transport
 [[control]]
+name = "strip_bank"
+encoding = "button"
+channel = 2
+number = 122
+count = 4
+source = "Captured 2026-12-02, in neither reference as such. VIEW steps through the four strip banks; the device sends the new bank's controller (122 for bank 1 to 125 for bank 4) at 127, and the same one closes its answer to the host's hello. B reads 122 as 'device ready': that is bank 1 being current."
+
+[[control]]
 name = "nav"
 encoding = "relative_step"
 channel = 2

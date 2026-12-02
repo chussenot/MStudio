@@ -47,6 +47,7 @@
   <b>mstudio</b>
   <span id="info" class="dim"></span>
   <span>mode <b id="mode">?</b></span>
+  <span>strip bank <b id="bank">?</b></span>
   <span id="link" class="bad">connecting</span>
   <div id="meter" title="what the studio renders"><i></i></div>
 </header>
@@ -246,6 +247,7 @@ function onMessage(m) {
     if (p) { setParam(p, m.value); p.classList.add('moved'); p.scrollIntoView({block:'nearest'}); }
   }
   if (m.mode !== undefined) $('mode').textContent = state.modes[m.mode];
+  if (m.group === 'strip_bank' && raw[2]) $('bank').textContent = m.index + 1;  // VIEW was pressed
   if (m.unknown) {
     const s = sig(raw);
     unknown.set(s, (unknown.get(s) || 0) + 1);
