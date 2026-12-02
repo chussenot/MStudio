@@ -100,6 +100,59 @@ enum Wire {
     Set(Target, Param),
     /// A send to the aux return of that index.
     Send(Target, u8),
+    /// A bus's mute and solo switches: the engine has no word for either,
+    /// so [`Mix`] turns them into bus gains.
+    Mute(u8),
+    Solo(u8),
+}
+
+/// The mixer's switches, and the gain each bus's fader asked for.
+struct Mix {
+    gain: Vec<f32>,
+    muted: Vec<bool>,
+    solo: Vec<bool>,
+}
+
+impl Mix {
+    /// A bus's gain as it should sound now, in dB: its fader's, or silence
+    /// when it is muted or another bus is soloed.
+    fn level(&self, bus: usize) -> f32 {
+        if self.muted[bus] || (self.solo.contains(&true) && !self.solo[bus]) {
+            -200.0
+        } else {
+            self.gain[bus]
+        }
+    }
+}
+
+/// The strip buttons' lights: in the mixer, a strip that has a bus, and
+/// its solo and mute switches while they are on.
+fn paint(surface: &mut Surface, profile: &Profile, mode: &str, mix: &Mix) {
+    let on = Light {
+        meaning: Meaning::Playing,
+        motion: Motion::Steady,
+        bright: true,
+    };
+    let mixing = matches!(mode, "mixer" | "performance");
+    for strip in 0..8_u8 {
+        let bus = usize::from(strip);
+        let here = bus < mix.gain.len();
+        let wanted = [
+            ("strip_select", mode == "mixer" && here),
+            ("strip_solo", mixing && here && mix.solo[bus]),
+            ("strip_shift_b", mixing && here && mix.muted[bus]),
+        ];
+        for (group, lit) in wanted {
+            let Some(id) = profile.control(group, strip) else {
+                continue;
+            };
+            if lit {
+                surface.lights.insert(id, on);
+            } else {
+                surface.lights.remove(&id);
+            }
+        }
+    }
 }
 
 /// The place of a parameter name: `instrument.<p>` and `patch.<p>` on the
@@ -108,6 +161,7 @@ enum Wire {
 /// has nothing for (a transport, a pattern, a macro).
 fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) -> Option<Wire> {
     let (head, mut rest) = name.split_once('.')?;
+    let mut bus = None;
     let target = match head {
         "instrument" | "patch" => Target::Instrument(keys),
         "master" => Target::Master,
@@ -115,12 +169,19 @@ fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) ->
             let (n, tail) = rest.split_once('.')?;
             rest = tail;
             let n: usize = n.parse().ok()?;
-            Target::Bus(u8::try_from(n.checked_sub(1).filter(|&at| at < buses)?).ok()?)
+            let at = u8::try_from(n.checked_sub(1).filter(|&at| at < buses)?).ok()?;
+            bus = Some(at);
+            Target::Bus(at)
         }
         _ => return None,
     };
     if let Some(name) = rest.strip_prefix("send.") {
         return Some(Wire::Send(target, aux(name)?));
+    }
+    match (rest, bus) {
+        ("mute", Some(bus)) => return Some(Wire::Mute(bus)),
+        ("solo", Some(bus)) => return Some(Wire::Solo(bus)),
+        _ => {}
     }
     let param = match rest {
         "gain" => Param::Gain,
@@ -316,6 +377,11 @@ fn main() -> ExitCode {
     if let Err(err) = &lights {
         eprintln!("no lights: {port} does not open for writing: {err}");
     }
+    let mut mix = Mix {
+        gain: vec![0.0; buses],
+        muted: vec![false; buses],
+        solo: vec![false; buses],
+    };
     let mut surface = Surface::default();
     let mut differ = Differ::new();
     if !kit.is_empty() {
@@ -383,13 +449,12 @@ fn main() -> ExitCode {
                         ControlEvent::Released { .. } => light.bright = false,
                         _ => {}
                     }
-                    show(&surface);
                 }
                 let command = mapper.handle(&control);
                 if let Some(command) = command {
                     let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));
                 }
-                match command {
+                let event = match command {
                     Some(Command::Trigger { slot, velocity }) if !kit.is_empty() => {
                         let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
                         Some(LiveEvent::NoteOn {
@@ -407,6 +472,34 @@ fn main() -> ExitCode {
                         let name = &mapper.params()[usize::from(param.0)].name;
                         let _ = write!(trace, ",\"param\":{},\"value\":{value}", ui::js(name));
                         match *wire {
+                            // A bus's fader is heard through its switches.
+                            Some(Wire::Set(Target::Bus(bus), Param::Gain)) => {
+                                mix.gain[usize::from(bus)] = value;
+                                Some(LiveEvent::Set {
+                                    target: Target::Bus(bus),
+                                    param: Param::Gain,
+                                    value: mix.level(usize::from(bus)),
+                                })
+                            }
+                            Some(wire @ (Wire::Mute(bus) | Wire::Solo(bus))) => {
+                                let switches = match wire {
+                                    Wire::Mute(_) => &mut mix.muted,
+                                    _ => &mut mix.solo,
+                                };
+                                switches[usize::from(bus)] = value != 0.0;
+                                // Either moves other buses too: tell them all.
+                                let levels: Vec<f32> = (0..buses).map(|b| mix.level(b)).collect();
+                                for (b, &value) in levels.iter().enumerate() {
+                                    let _ = rig.send(LiveEvent::Set {
+                                        target: Target::Bus(b as u8),
+                                        param: Param::Gain,
+                                        value,
+                                    });
+                                }
+                                let told = format!("bus gains {levels:?}");
+                                let _ = write!(trace, ",\"engine\":{}", ui::js(&told));
+                                None
+                            }
                             Some(Wire::Set(target, param)) => Some(LiveEvent::Set {
                                 target,
                                 param,
@@ -437,7 +530,11 @@ fn main() -> ExitCode {
                         None
                     }
                     _ => None,
-                }
+                };
+                let mode = &mapper.modes()[usize::from(mapper.mode())];
+                paint(&mut surface, &profile, mode, &mix);
+                show(&surface);
+                event
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.
                 match message {
@@ -523,6 +620,25 @@ mod tests {
     }
 
     #[test]
+    fn a_mute_or_another_bus_soloed_silences_a_bus_and_keeps_its_fader() {
+        let mut mix = Mix {
+            gain: vec![-3.0, 0.0, 2.0],
+            muted: vec![false; 3],
+            solo: vec![false; 3],
+        };
+        mix.muted[0] = true;
+        assert_eq!([mix.level(0), mix.level(1)], [-200.0, 0.0]);
+        mix.muted[0] = false;
+        mix.solo[2] = true;
+        assert_eq!(
+            [mix.level(0), mix.level(1), mix.level(2)],
+            [-200.0, -200.0, 2.0]
+        );
+        mix.solo[2] = false;
+        assert_eq!(mix.level(0), -3.0);
+    }
+
+    #[test]
     fn every_parameter_of_the_shipped_mapping_is_wired_or_known_not_to_be() {
         let profile = Profile::from_toml(PROFILE).unwrap();
         let mapper = Mapper::from_toml(MAPPING, &profile).unwrap();
@@ -546,13 +662,15 @@ mod tests {
             Some(Wire::Set(Target::Master, Param::Gain))
         );
         assert_eq!(wired("bus.9.gain"), None);
+        assert_eq!(wired("bus.3.mute"), Some(Wire::Mute(2)));
+        assert_eq!(wired("instrument.mute"), None);
         assert_eq!(wired("bus.0.gain"), None);
         // What the engine has nothing for, by its first word: a new family
         // in the mapping must be wired here or added to this list.
         for p in mapper.params() {
             let family = p.name.split('.').next().unwrap();
             let unwired = ["transport", "surface", "pattern", "macro", "gen"].contains(&family)
-                || ["patch.detune", "bus.select", "bus.solo", "bus.mute"].contains(
+                || ["patch.detune", "bus.select"].contains(
                     &p.name
                         .replace(|c: char| c.is_ascii_digit(), "")
                         .replace("..", ".")
