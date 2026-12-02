@@ -28,6 +28,9 @@
   .pad { fill:#22252b; stroke:#8a6fd1; stroke-width:1.5; } .white { fill:#f2f2f2; stroke:#777; }
   .black { fill:#111; stroke:#555; } .track { fill:#090a0c; stroke:#444; } .tick { stroke:#cfd3da; stroke-width:2; }
   .lbl { fill:#9aa1ad; font-size:7px; text-anchor:middle; pointer-events:none; }
+  #lcd { margin:0 0 12px; padding:8px 12px; font:15px/1.35 ui-monospace, monospace; color:#9fe8ff;
+         background:#06080a; white-space:pre; min-height:5.9em; }
+  #lcd::before { content:"the device's display\A"; color:var(--dim); font:11px system-ui, sans-serif; }
   .hit { fill:var(--hit) !important; }
   .ask { stroke:var(--ask) !important; stroke-width:4 !important; animation:pulse .7s infinite alternate; }
   .seen { stroke:var(--ok); stroke-width:2; }
@@ -64,6 +67,7 @@
       <button id="stop" disabled>Stop and save</button>
       <progress id="prog" value="0" max="1"></progress>
     </div>
+    <div id="lcd"></div>
     <svg id="kp" viewBox="50 15 630 495"></svg>
   </section>
   <section>
@@ -194,6 +198,18 @@ function show(id, raw) {  // a value on a knob or fader
     m.setAttribute('transform', `rotate(${m.turn} ${c.x} ${c.y})`);
   }
 }
+// What the device was told to show. A pad's colour is one byte: bit 6
+// bright, then two bits each of red, green and blue.
+const lines = ['', '', '', ''];
+function lit(light) {
+  const e = shapeOf(light.id);
+  if (!e) return;
+  const v = light.value;
+  if (!v) return void (e.style.fill = '');
+  if (!light.colour) return void (e.style.fill = '#e9d27a');  // a button: on
+  const level = v & 0x40 ? 1 : 0.5, part = n => Math.round(60 + 195 * (n / 3) * level);
+  e.style.fill = `rgb(${part(v >> 4 & 3)}, ${part(v >> 2 & 3)}, ${part(v & 3)})`;
+}
 let asked = [];
 function ask(ids) {
   asked.forEach(e => e.classList.remove('ask'));
@@ -277,6 +293,11 @@ events.onerror = () => { $('link').textContent = 'mstudio is not running'; $('li
 events.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.level !== undefined) return void ($('meter').firstChild.style.width = Math.min(100, m.level * 100) + '%');
+  if (m.light) return lit(m.light);
+  if (m.line) {  // a row of the device's display
+    lines[m.line.row] = m.line.text;
+    return void ($('lcd').textContent = lines.join('\n'));
+  }
   if (m.device) {  // unplugged, or back
     const gone = m.device === 'gone';
     $('link').textContent = gone ? 'device gone: waiting for it' : 'live';

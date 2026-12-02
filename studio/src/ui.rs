@@ -15,7 +15,7 @@
 //! written to each page from the thread that read them; fine for one person
 //! on one machine, wrong for anything else.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -34,6 +34,9 @@ pub struct Ui {
     log: Mutex<VecDeque<String>>,
     /// The last `/guide`, for a page opened after it was posted.
     guide: Mutex<Option<String>>,
+    /// What the device shows now, a light or a row of its display a key:
+    /// told to a page when it opens, so that it starts in step.
+    shown: Mutex<BTreeMap<String, String>>,
 }
 
 /// `text` as a JSON string.
@@ -70,6 +73,7 @@ pub fn serve(port: u16, state: String, results: PathBuf) -> std::io::Result<Arc<
         pages: Mutex::new(Vec::new()),
         log: Mutex::new(VecDeque::new()),
         guide: Mutex::new(None),
+        shown: Mutex::new(BTreeMap::new()),
     });
     let shared = ui.clone();
     std::thread::spawn(move || {
@@ -93,6 +97,14 @@ impl Ui {
         log.push_back(json.to_owned());
         drop(log);
         self.push(json);
+    }
+
+    /// What the device now shows at `key` (a light, a row): told to every
+    /// open page, and to a page that opens later. Not kept for `/log`: a
+    /// blinking light would fill it.
+    pub fn shows(&self, key: String, json: String) {
+        self.push(&json);
+        self.shown.lock().unwrap().insert(key, json);
     }
 
     /// The output's peak since the last call: told, not kept.
@@ -160,6 +172,9 @@ impl Ui {
                 )?;
                 if let Some(guide) = self.guide.lock().unwrap().as_deref() {
                     write!(stream, "data: {guide}\n\n")?;
+                }
+                for shown in self.shown.lock().unwrap().values() {
+                    write!(stream, "data: {shown}\n\n")?;
                 }
                 stream.set_write_timeout(Some(Duration::from_millis(200)))?;
                 self.pages.lock().unwrap().push(stream);

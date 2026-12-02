@@ -37,10 +37,10 @@ use std::time::{Duration, Instant};
 
 use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use mstudio_control::event::{ControlEvent, ControlId};
-use mstudio_control::feedback::{Differ, Light, Meaning, Motion, Surface};
+use mstudio_control::feedback::{Differ, FeedbackOp, Light, Meaning, Motion, Surface};
 use mstudio_control::mapping::{Command, Mapper, ParamId};
 use mstudio_control::midi::Message;
-use mstudio_control::profile::Profile;
+use mstudio_control::profile::{Encoding, Profile};
 use sonomorph::advanced::{LiveEvent, LiveOutput, Param, Target, TargetKind};
 
 const PROFILE: &str = include_str!("../../control/profiles/reloop-keypad-pro.toml");
@@ -375,6 +375,31 @@ fn greet(out: &mut Option<MidiOutputConnection>, profile: &Profile, tempo: Optio
     }
 }
 
+/// Tells the debug page what the device was just told to show: a light as
+/// the byte the device takes for it (a pad's colour, a button's on or
+/// off), a row of the display as its text.
+fn mirror(page: &ui::Ui, profile: &Profile, op: &FeedbackOp) {
+    match op {
+        FeedbackOp::Light { control, .. } => {
+            let group = profile.group_of(*control);
+            let id = format!("{}:{}", group.name, control.index);
+            let mut value = None;
+            profile.show(op, |bytes| value = value.or(bytes.get(2).copied()));
+            let json = format!(
+                "{{\"light\":{{\"id\":{},\"value\":{},\"colour\":{}}}}}",
+                ui::js(&id),
+                value.unwrap_or(0),
+                group.encoding == Encoding::Note
+            );
+            page.shows(format!("light {id}"), json);
+        }
+        FeedbackOp::Line { row, text } => {
+            let json = format!("{{\"line\":{{\"row\":{row},\"text\":{}}}}}", ui::js(text));
+            page.shows(format!("line {row}"), json);
+        }
+    }
+}
+
 /// Tells the device what changed on a surface, at most `budget` changes.
 /// With no port to write to, nothing is sent and nothing is forgotten.
 fn show(
@@ -626,6 +651,9 @@ fn main() -> ExitCode {
     );
     let mut screen = Surface::default();
     let mut screen_differ = Differ::new();
+    // What the debug page has been told of both, to tell it only changes.
+    let mut page_lights = Differ::new();
+    let mut page_screen = Differ::new();
     let mut screen_at = Instant::now() + SETTLE;
     // The last parameter moved, and where to.
     let mut moved = (String::new(), String::new());
@@ -664,6 +692,10 @@ fn main() -> ExitCode {
         show(&mut lights, &profile, &mut differ, &now, usize::MAX);
         let mode = &mapper.modes()[usize::from(mapper.mode())];
         screen.lines = vec![mode.clone(), name.clone(), moved.0.clone(), moved.1.clone()];
+        if let Some(page) = &page {
+            page_lights.flush(&now, usize::MAX, |op| mirror(page, &profile, &op));
+            page_screen.flush(&screen, usize::MAX, |op| mirror(page, &profile, &op));
+        }
         if Instant::now() >= screen_at + row_every {
             show(&mut lights, &profile, &mut screen_differ, &screen, 1);
             screen_at = Instant::now();
