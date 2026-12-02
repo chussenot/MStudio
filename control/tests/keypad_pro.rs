@@ -128,7 +128,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
         })
     );
 
-    let to_mixer = play(&mock, &mut mapper, mock.press("strip_select", 1, 127));
+    let to_mixer = play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
     assert_eq!(to_mixer, Some(Command::Mode { mode: 1 }));
     assert_eq!(mapper.modes()[1], "mixer");
     let bus1 = mapper.param("bus.1.gain").unwrap();
@@ -139,13 +139,13 @@ fn the_same_fader_means_something_else_in_each_mode() {
             value: -60.0
         })
     );
-    // In the mixer the select buttons select; `custom` is the way out.
+    // In the mixer the select buttons select; bank 1 is the way out.
     assert!(matches!(
         play(&mock, &mut mapper, mock.press("strip_select", 0, 127)),
         Some(Command::Invoke { .. })
     ));
     assert_eq!(
-        play(&mock, &mut mapper, mock.press("custom", 0, 127)),
+        play(&mock, &mut mapper, mock.press("strip_bank", 0, 127)),
         Some(Command::Mode { mode: 0 })
     );
 }
@@ -153,7 +153,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
 #[test]
 fn an_encoder_walks_its_parameter_and_stops_at_the_ends() {
     let (mock, mut mapper) = setup();
-    play(&mock, &mut mapper, mock.press("strip_select", 1, 127));
+    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
     let pan = mapper.param("bus.3.pan").unwrap();
     let step = |m: &mut Mapper, delta| play(&mock, m, mock.turn("encoder", 2, delta));
     match step(&mut mapper, 5) {

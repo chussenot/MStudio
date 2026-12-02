@@ -18,13 +18,10 @@ planned). A parameter marked C-only should not be shipped as if it worked.
 | `loop`, `metronome` | Toggles. |
 | `master_fader` | `master.gain`, −60…0 dB. |
 | `nav` | Moves the focus (which parameter the display shows). |
-| `strip_select` 1–6 | Enter mode 1–6, in modes that do not use those buttons. |
-| `perform` | Enter performance mode. |
-| `custom` | Back to instrument mode (the way out of mixer and sequencer). |
+| `strip_bank` 1–4 (the VIEW button steps them) | Enter instrument, mixer, design or performance. The device lights the bank's LED, so the surface shows its mode. Sequencer and generative have no bank yet. |
 
-Mode switching on the strip buttons is a stopgap: it is what the profile
-offers before the device shows which buttons are comfortable. Revisit after
-investigation step C.
+*(2026-12-02, from the device: this replaces mode switching on the strip
+select buttons, `perform` and `custom`, which were pressed by accident.)*
 
 ## Feedback conventions
 

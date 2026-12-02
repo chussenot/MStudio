@@ -61,54 +61,33 @@ min = 0.0
 max = 127.0
 step = 1.0
 
-# The six modes sit on the strips' select buttons, 1 to 6, while the
-# surface is in a mode that does not use them. Sequencer and mixer rebind
-# them below, and are left with `perform` + `custom` (see CONTROL_MODES.md).
+# A mode is a strip bank: the device's VIEW button steps through its four
+# banks, lights the bank's LED and says which one it is on (`strip_bank`).
+# The surface so always shows the mode it is in. Sequencer and generative
+# have no bank: nothing in the engine answers them yet.
 [[global]]
-control = "strip_select"
+control = "strip_bank"
 index = 0
 action = "mode"
 target = "instrument"
 
 [[global]]
-control = "strip_select"
+control = "strip_bank"
 index = 1
 action = "mode"
 target = "mixer"
 
 [[global]]
-control = "strip_select"
+control = "strip_bank"
 index = 2
-action = "mode"
-target = "sequencer"
-
-[[global]]
-control = "strip_select"
-index = 3
 action = "mode"
 target = "design"
 
 [[global]]
-control = "strip_select"
-index = 4
+control = "strip_bank"
+index = 3
 action = "mode"
 target = "performance"
-
-[[global]]
-control = "strip_select"
-index = 5
-action = "mode"
-target = "generative"
-
-[[global]]
-control = "perform"
-action = "mode"
-target = "performance"
-
-[[global]]
-control = "custom"
-action = "mode"
-target = "instrument"
 
 # ------------------------------------------------------- 1. instrument
 [[mode]]
