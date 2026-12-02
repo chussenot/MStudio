@@ -19,18 +19,18 @@ through buses, reverbs, delays and a limiter, from `.score` files).
 | `renders/` | QOA (the engine's music format) and an MP3 for listening. |
 | `tools/analyze.py` | Measures a render against the form: length, loudness, crest and spectrum per section. |
 | `control/` | `mstudio-control`, a Rust crate: control-surface logic (device profiles, mappings, feedback) with no device or audio I/O. `cargo test` in that directory. |
-| `studio/` | `mstudio`, the binary: plays Sonomorph's live studio from the Reloop Keypad Pro, through `control/`'s profile and mapping. `make play` (Linux; needs a Sonomorph checkout next to this repository). |
+| `studio/` | `mstudio`, the binary: plays Sonomorph's live studio from the Reloop Keypad Pro, through `control/`'s profile and mapping. `mise run play` (Linux; needs a Sonomorph checkout next to this repository). |
 | `docs/hardware/reloop-keypad-pro/` | The Reloop Keypad Pro: architecture, control modes, protocol notes, the investigation, and the first captures from the device. Written before the device arrived; only its README's opening note and `captures/` are from hardware. |
 
 ## Render
 
 ```sh
-make          # fetch and build the engine at its pinned commit, compose, render
-make check    # per-section measurements (needs numpy)
+mise run          # fetch and build the engine at its pinned commit, compose, render
+mise run check    # per-section measurements (needs numpy)
 ```
 
-Needs `git`, `cargo`, a C compiler, `python3` and, for the MP3, `ffmpeg`.
-The engine is pinned in the `Makefile` (`SONOMORPH_REV`). A render is
+Needs `mise`, `git`, `cargo`, a C compiler, `python3` and, for the MP3, `ffmpeg`.
+The engine is pinned in `mise.toml` (`SONOMORPH_REV`). A render is
 deterministic on one machine: the same score gives the same bytes.
 
 ## Why a generator

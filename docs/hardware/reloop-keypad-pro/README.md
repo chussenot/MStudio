@@ -19,7 +19,7 @@ labels:
 > INVESTIGATION.md is run. And Sonomorph can now be played in real time
 > (`advanced::LiveOutput`: live notes, parameters and sends), which is
 > route C of ARCHITECTURE.md §4. `studio/` is the application built on it:
-> `make play`. The rest of these documents has not been revised.
+> `mise run play`. The rest of these documents has not been revised.
 
 ## Read this first: three findings that shape everything
 

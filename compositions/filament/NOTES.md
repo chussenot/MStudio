@@ -57,7 +57,7 @@ library's glue compressor and −1 dBFS limiter.
 
 ## Measured
 
-`make check`, on the committed score:
+`mise run check`, on the committed score:
 
 | Section | RMS (dBFS) |
 |---|---|
