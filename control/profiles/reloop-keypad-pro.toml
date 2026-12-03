@@ -312,7 +312,7 @@ name = "view"
 encoding = "button"
 channel = 2
 number = 97
-source = "B `Assignment` (SHIFT + SCENE: steps the panel layout). Not seen on the device."
+source = "B `Assignment` (SHIFT + SCENE). Seen 2026-12-03: SHIFT + Scene sends 97 at 127 down and 0 up, and the device does not step its bank."
 
 [[control]]
 name = "set_marker"

@@ -28,10 +28,11 @@ fn play(mock: &MockController, mapper: &mut Mapper, bytes: [u8; 3]) -> Option<Co
     mapper.handle(&event)
 }
 
-/// Scene tapped: the device announces bank `bank`, and the mode follows.
+/// Scene pressed: the device announces bank `bank`, and the mode follows.
 fn scene(mock: &MockController, mapper: &mut Mapper, bank: u8) -> Option<Command> {
-    play(mock, mapper, mock.press("strip_bank", bank, 127));
-    play(mock, mapper, mock.release("strip_bank", bank))
+    let command = play(mock, mapper, mock.press("strip_bank", bank, 127));
+    assert_eq!(play(mock, mapper, mock.release("strip_bank", bank)), None);
+    command
 }
 
 /// `play`, at a moment in milliseconds.
@@ -647,7 +648,7 @@ fn a_tap_or_a_hold_fires_only_a_toggle_an_invoke_or_a_mode() {
 }
 
 #[test]
-fn scene_held_shows_the_modes_on_the_pads_and_one_of_them_stays() {
+fn shift_scene_held_shows_the_modes_on_the_pads_and_one_of_them_stays() {
     let (mock, mut mapper) = setup();
     let mode = |m: &Mapper, name: &str| m.modes().iter().position(|n| n == name).unwrap() as u8;
     let (mixer, design, scenes) = (
@@ -655,14 +656,13 @@ fn scene_held_shows_the_modes_on_the_pads_and_one_of_them_stays() {
         mode(&mapper, "design"),
         mode(&mapper, "scenes"),
     );
+    assert_eq!(
+        scene(&mock, &mut mapper, 1),
+        Some(Command::Mode { mode: mixer })
+    );
 
-    // Tapped, Scene steps to the bank the device announced, on release.
-    play_at(&mock, &mut mapper, mock.press("strip_bank", 1, 127), 0);
-    let up = play_at(&mock, &mut mapper, mock.release("strip_bank", 1), 100);
-    assert_eq!(up, Some(Command::Mode { mode: mixer }));
-
-    // Held: the pads choose; the choice stays after Scene is let go.
-    let down = play_at(&mock, &mut mapper, mock.press("strip_bank", 2, 127), 1000);
+    // Held: the pads choose; the choice stays after it is let go.
+    let down = play_at(&mock, &mut mapper, mock.press("view", 0, 127), 1000);
     assert_eq!(down, Some(Command::Mode { mode: scenes }));
     let pads = mock.profile().control("pad", 0).unwrap().group;
     let lit = mapper.lights().filter(|l| l.control.group == pads).count();
@@ -670,14 +670,12 @@ fn scene_held_shows_the_modes_on_the_pads_and_one_of_them_stays() {
     let picked = play(&mock, &mut mapper, mock.press("pad", 2, 100));
     assert_eq!(picked, Some(Command::Mode { mode: design }));
     play(&mock, &mut mapper, mock.release("pad", 2));
-    assert_eq!(
-        play_at(&mock, &mut mapper, mock.release("strip_bank", 2), 2000),
-        None
-    );
+    let up = play_at(&mock, &mut mapper, mock.release("view", 0), 2000);
+    assert_eq!(up, None);
     assert_eq!(mapper.mode(), design);
 
     // Held and let go with no choice: back to where it was.
-    play_at(&mock, &mut mapper, mock.press("strip_bank", 3, 127), 3000);
-    let up = play_at(&mock, &mut mapper, mock.release("strip_bank", 3), 4000);
+    play_at(&mock, &mut mapper, mock.press("view", 0, 127), 3000);
+    let up = play_at(&mock, &mut mapper, mock.release("view", 0), 4000);
     assert_eq!(up, Some(Command::Mode { mode: design }));
 }
