@@ -149,6 +149,9 @@ pub enum Takeover {
     Pickup,
 }
 
+/// What shift held makes of a step, or of a fader's move.
+const FINE: f32 = 0.25;
+
 /// Where an absolute control last stood, in the unit of the parameter it
 /// was moving, and whether it had hold of it.
 #[derive(Debug, Clone, Copy)]
@@ -705,6 +708,25 @@ impl Mapper {
                     value.min(127)
                 };
                 let stands = p.min + (p.max - p.min) * f32::from(at) / 127.0;
+                // With shift held it moves the parameter from where it is,
+                // by a fraction of its own move: no jump, no catching up.
+                if self.shift.is_some_and(|shift| self.held.contains(&shift)) {
+                    let before = self.grips.get(&control).filter(|g| g.param == param);
+                    let moved = before.map_or(0.0, |g| stands - g.at);
+                    self.grips.insert(
+                        control,
+                        Grip {
+                            param,
+                            at: stands,
+                            holds: false,
+                        },
+                    );
+                    let next = (p.value + moved * FINE).clamp(p.min, p.max);
+                    return (next != p.value).then(|| {
+                        p.value = next;
+                        Command::SetParam { param, value: next }
+                    });
+                }
                 if self.takeover == Takeover::Pickup {
                     // It has hold if it was the last to set this parameter;
                     // it takes hold by coming within two steps of the
@@ -737,7 +759,9 @@ impl Mapper {
                 })
             }
             (Bound::Nudge { param, step, fast }, ControlEvent::Relative { delta, .. }) => {
+                let shifted = self.shift.is_some_and(|shift| self.held.contains(&shift));
                 let step = match fast {
+                    _ if shifted => step * FINE,
                     Some((held, times)) if self.held.contains(&held) => step * times,
                     _ => step,
                 };

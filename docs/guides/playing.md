@@ -108,6 +108,10 @@ catch up again, since it now moves something else.
 ### Faster, finer, back to the start
 
 - **Turn a big knob while pushing it down:** four times faster.
+- **Turn a big knob with SHIFT held:** four times finer.
+- **Move a fader or a small knob with SHIFT held:** it moves its parameter
+  from where it is, a quarter as far as the control moves: no jump, no
+  catching up. Let go of SHIFT and it has to catch up again.
 - **SHIFT + push a big knob:** its parameter goes back to where it started.
 
 ### Lights you can trust

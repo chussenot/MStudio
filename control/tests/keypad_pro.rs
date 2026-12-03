@@ -679,3 +679,45 @@ fn shift_scene_held_shows_the_modes_on_the_pads_and_one_of_them_stays() {
     let up = play_at(&mock, &mut mapper, mock.release("view", 0), 4000);
     assert_eq!(up, Some(Command::Mode { mode: design }));
 }
+
+#[test]
+fn shift_makes_an_encoder_fine_and_a_fader_a_fine_relative_control() {
+    let (mock, mut mapper) = setup();
+    scene(&mock, &mut mapper, 1);
+    let pan = mapper.param("bus.3.pan").unwrap();
+    let value =
+        |m: &Mapper, p: mstudio_control::mapping::ParamId| m.params()[usize::from(p.0)].value;
+    let click = |m: &mut Mapper| {
+        let before = value(m, pan);
+        play(&mock, m, mock.turn("encoder", 2, 1));
+        value(m, pan) - before
+    };
+    // Three step sizes: plain, pushed down, and with shift held.
+    let plain = click(&mut mapper);
+    play(&mock, &mut mapper, mock.press("encoder_push", 2, 127));
+    let fast = click(&mut mapper);
+    play(&mock, &mut mapper, mock.release("encoder_push", 2));
+    play(&mock, &mut mapper, mock.press("shift", 0, 127));
+    let fine = click(&mut mapper);
+    for (got, want) in [(plain, 0.02), (fast, 0.08), (fine, 0.005)] {
+        assert!((got - want).abs() < 1e-6, "{got} for {want}");
+    }
+
+    // With shift held a fader nudges from where the parameter is: no jump.
+    scene(&mock, &mut mapper, 0);
+    let gain = mapper.param("instrument.gain").unwrap();
+    let start = value(&mapper, gain);
+    let slide = |m: &mut Mapper, at| play(&mock, m, mock.slide("fader", 0, at));
+    assert_eq!(
+        slide(&mut mapper, 10),
+        None,
+        "the first move only says where it is"
+    );
+    assert!(matches!(
+        slide(&mut mapper, 30),
+        Some(Command::SetParam { .. })
+    ));
+    let p = &mapper.params()[usize::from(gain.0)];
+    let want = start + (p.max - p.min) * 20.0 / 127.0 * 0.25;
+    assert!((p.value - want).abs() < 1e-4, "{} for {want}", p.value);
+}

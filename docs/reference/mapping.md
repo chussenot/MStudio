@@ -16,7 +16,7 @@ every name is resolved there, so a typo is an error at start.
 |---|---|
 | `device` | The profile's `name` |
 | `start_mode` | The mode at start |
-| `shift` | The control group held to reach a second job (its first control) |
+| `shift` | The control group held to reach a second job (its first control). Held, it also makes a `nudge` step four times finer, and a `set` control move its parameter by a quarter of its own move, from where it is |
 | `takeover` | `pickup`: a fader takes hold only when it reaches its parameter. `jump` (default): it sets it at once |
 | `hold_ms` | A press shorter than this, in milliseconds, is a tap; longer, a hold (400) |
 | `[[global]]` | Bindings that hold in every mode, unless a mode binds the same control |
