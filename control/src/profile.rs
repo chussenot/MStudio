@@ -87,6 +87,10 @@ pub struct Group {
     /// `relative_step` only: the two values.
     pub up: Option<u8>,
     pub down: Option<u8>,
+    /// A button the device latches itself: it sends 127 on one press and 0
+    /// on the next. Both are then a press, and there is no release.
+    #[serde(default)]
+    pub latching: bool,
     /// Where this came from, and what is still in doubt. Not read by code.
     #[serde(default)]
     pub source: String,
@@ -439,7 +443,9 @@ impl Profile {
                 let control = *self.table.get(&(Kind::Controller, channel, controller))?;
                 let group = self.group_of(control);
                 match group.encoding {
-                    Encoding::Button if value == 0 => Some(ControlEvent::Released { control }),
+                    Encoding::Button if value == 0 && !group.latching => {
+                        Some(ControlEvent::Released { control })
+                    }
                     Encoding::Button => Some(ControlEvent::Pressed {
                         control,
                         velocity: 127,

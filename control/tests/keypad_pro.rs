@@ -530,3 +530,20 @@ fn every_cutoff_is_an_offset_in_octaves() {
         );
     }
 }
+
+#[test]
+fn a_latching_button_is_pressed_on_both_of_its_values() {
+    let (mock, _) = setup();
+    let p = mock.profile();
+    let vel = p.control("velocity", 0).unwrap();
+    for value in [127, 0] {
+        let event = p.decode(&Message::parse(&[0xB1, 110, value]).unwrap());
+        assert_eq!(
+            event,
+            Some(ControlEvent::Pressed {
+                control: vel,
+                velocity: 127
+            })
+        );
+    }
+}

@@ -262,7 +262,8 @@ name = "velocity"
 encoding = "button"
 channel = 2
 number = 110
-source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. The VEL button. Seen at 127 only."
+latching = true
+source = "Captured 2026-12-02 (captures/guided-1796243917.json). Seen 2026-12-03: VEL alone sends nothing and switches the device's own velocity sensitivity; SHIFT + VEL sends this controller, 127 and 0 on alternate presses."
 
 [[control]]
 name = "octave_down"

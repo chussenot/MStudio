@@ -50,6 +50,13 @@ control = "metronome"
 action = "toggle"
 target = "transport.metronome"
 
+# SHIFT + VEL steps through the velocity shapes (VEL alone is the device's
+# own: it plays everything at full velocity).
+[[global]]
+control = "velocity"
+action = "invoke"
+target = "velocity.shape"
+
 [[global]]
 control = "tap"
 action = "invoke"

@@ -137,6 +137,21 @@ enum Wire {
     Root,
 }
 
+/// How hard a hit sounds: a name, and how a velocity becomes another.
+type Shape = (&'static str, fn(u8) -> u8);
+const SHAPES: [Shape; 4] = [
+    ("linear", |v| v),
+    // Soft hits come out louder; hard ones are hardly changed.
+    ("soft", |v| {
+        (127.0 * (f32::from(v) / 127.0).powf(0.6)).round() as u8
+    }),
+    // It takes a hard hit to be loud.
+    ("hard", |v| {
+        (127.0 * (f32::from(v) / 127.0).powf(1.7)).round().max(1.0) as u8
+    }),
+    ("fixed", |_| 100),
+];
+
 /// The sustain pedal: while it is down, notes let go are held back, and
 /// they end together when it comes up. The engine has no pedal of its own.
 #[derive(Default)]
@@ -653,6 +668,7 @@ fn main() -> ExitCode {
     let (mut scale, mut root) = (0_usize, 0_u8);
     let mut sounding: HashMap<u16, f32> = HashMap::new();
     let mut sustain = Sustain::default();
+    let mut shape = 0_usize;
     // When TAP was last tapped, for the tempo.
     let mut taps: Vec<Instant> = Vec::new();
     // The controls held down, for their pressed look.
@@ -806,7 +822,7 @@ fn main() -> ExitCode {
                         Some(LiveEvent::NoteOn {
                             instrument,
                             pitch,
-                            velocity,
+                            velocity: SHAPES[shape].1(velocity),
                         })
                     }
                     Some(Command::Release { slot }) if !kit.is_empty() => {
@@ -819,7 +835,7 @@ fn main() -> ExitCode {
                         Some(LiveEvent::NoteOn {
                             instrument: keys,
                             pitch,
-                            velocity,
+                            velocity: SHAPES[shape].1(velocity),
                         })
                     }
                     // Released at the pitch it was started with, whatever
@@ -907,7 +923,10 @@ fn main() -> ExitCode {
                     Some(Command::Invoke { action }) => {
                         let name = &mapper.actions()[usize::from(action.0)];
                         let _ = write!(trace, ",\"action\":{}", ui::js(name));
-                        if name == "transport.tap" {
+                        if name == "velocity.shape" {
+                            shape = (shape + 1) % SHAPES.len();
+                            moved = ("velocity".to_owned(), SHAPES[shape].0.to_owned());
+                        } else if name == "transport.tap" {
                             // Tap tempo, for the device's arpeggiator.
                             let now = Instant::now();
                             if taps.last().is_some_and(|last| now - *last > TAP_PAUSE) {
@@ -950,7 +969,7 @@ fn main() -> ExitCode {
                         Some(LiveEvent::NoteOn {
                             instrument: keys,
                             pitch: f32::from(note),
-                            velocity,
+                            velocity: SHAPES[shape].1(velocity),
                         })
                     }
                     Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
@@ -1116,6 +1135,23 @@ mod tests {
             }
         );
         assert!(pedal.pedal(false).is_empty());
+    }
+
+    #[test]
+    fn a_shape_keeps_a_velocity_between_1_and_127_and_in_order() {
+        for (name, shape) in SHAPES {
+            let out: Vec<u8> = (1..=127).map(shape).collect();
+            assert!(out.iter().all(|v| (1..=127).contains(v)), "{name}");
+            assert!(out.windows(2).all(|w| w[0] <= w[1]), "{name} goes down");
+        }
+        let at = |name: &str, v| SHAPES.iter().find(|s| s.0 == name).unwrap().1(v);
+        assert_eq!(
+            [at("linear", 40), at("fixed", 40), at("fixed", 127)],
+            [40, 100, 100]
+        );
+        // A soft hit of 40 is louder in soft, quieter in hard.
+        assert!(at("soft", 40) > 40 && at("hard", 40) < 40);
+        assert_eq!([at("soft", 127), at("hard", 127)], [127, 127]);
     }
 
     #[test]
