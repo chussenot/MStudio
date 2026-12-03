@@ -1,3 +1,8 @@
+---
+title: "Agent instructions"
+description: "How coding agents work in this repository: the beads tracker and shell habits."
+---
+
 # Agent Instructions
 
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.

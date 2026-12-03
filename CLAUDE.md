@@ -1,3 +1,8 @@
+---
+title: "Project instructions for AI agents"
+description: "Instructions for AI coding agents working on MStudio."
+---
+
 # Project Instructions for AI Agents
 
 This file provides instructions and context for AI coding agents working on this project.

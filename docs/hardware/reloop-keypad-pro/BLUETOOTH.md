@@ -1,3 +1,8 @@
+---
+title: "Bluetooth"
+description: "The Keypad Pro over Bluetooth on Linux: pairing, playing, and why it takes no lights there."
+---
+
 # The Keypad Pro over Bluetooth
 
 How the device behaves as a Bluetooth MIDI controller on Linux, how to

@@ -12,3 +12,4 @@ studio/target/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+site/

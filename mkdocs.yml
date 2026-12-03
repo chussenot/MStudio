@@ -1,0 +1,71 @@
+site_name: MStudio
+site_description: A live instrument made of a hardware controller and a synthesis engine, and the music written for it
+repo_url: https://github.com/chussenot/MStudio
+repo_name: chussenot/MStudio
+edit_uri: edit/master/docs/
+
+nav:
+  - Overview: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Playing the Keypad Pro: guides/playing.md
+      - The debug page: guides/debug-page.md
+      - Compositions: guides/compositions.md
+  - Reference:
+      - Commands and tasks: reference/commands.md
+      - The device profile: reference/profile.md
+      - The mapping: reference/mapping.md
+  - Internals:
+      - Architecture: internals/architecture.md
+      - The control crate: internals/control.md
+      - The studio: internals/studio.md
+      - How it was built: internals/history.md
+  - Hardware:
+      - The Reloop Keypad Pro: hardware/reloop-keypad-pro/README.md
+      - Protocol: hardware/reloop-keypad-pro/PROTOCOL.md
+      - Bluetooth: hardware/reloop-keypad-pro/BLUETOOTH.md
+      - Investigation: hardware/reloop-keypad-pro/INVESTIGATION.md
+      - Captures: hardware/reloop-keypad-pro/captures/README.md
+      - References: hardware/reloop-keypad-pro/REFERENCES.md
+      - "Design notes, before the device":
+          - Architecture plan: hardware/reloop-keypad-pro/ARCHITECTURE.md
+          - Control modes plan: hardware/reloop-keypad-pro/CONTROL_MODES.md
+      - Learning a device: hardware/LEARNING.md
+  - Development: development.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+exclude_docs: |
+  hardware/reloop-keypad-pro/captures/*.txt
+  hardware/reloop-keypad-pro/captures/*.json

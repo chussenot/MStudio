@@ -1,3 +1,8 @@
+---
+title: "Filament: notes"
+description: "The piece's structure, instrumentation, measurements and what the engine could not do."
+---
+
 # Filament
 
 An original piece: a two-bar synthesizer motif that becomes a sequence, a

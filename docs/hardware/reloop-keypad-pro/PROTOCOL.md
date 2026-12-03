@@ -1,3 +1,8 @@
+---
+title: "Protocol"
+description: "Every message the Keypad Pro sends and takes, by source, and the questions still open."
+---
+
 # Protocol: what is known, by source
 
 **Validation status: nothing below has been seen on a wire.**

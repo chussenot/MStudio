@@ -1,4 +1,12 @@
+---
+title: "Architecture plan, before the device"
+description: "Design notes written before the Keypad Pro arrived: the plan for the control layer. Kept for its reasoning; the current design is in Internals."
+---
+
 # Architecture
+
+!!! note "Written before the device arrived"
+    This plan predates the Keypad Pro on the desk. Much of it was built differently; see [Architecture](../../internals/architecture.md) for what exists.
 
 ## 1. Assessment of what exists
 

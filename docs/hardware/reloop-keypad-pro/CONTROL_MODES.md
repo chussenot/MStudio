@@ -1,4 +1,12 @@
+---
+title: "Control modes plan, before the device"
+description: "Design notes written before the Keypad Pro arrived: six planned modes. The modes as built are in Playing the Keypad Pro."
+---
+
 # Control modes
+
+!!! note "Written before the device arrived"
+    Six modes were planned; four were built, on the device's strip banks. See [Playing the Keypad Pro](../../guides/playing.md) for what exists.
 
 Six modes [P], as bound in
 `control/mappings/reloop-keypad-pro.default.toml`. Control names are the
