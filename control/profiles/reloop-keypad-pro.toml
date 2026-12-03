@@ -32,6 +32,10 @@ outputs = ["Keypad Pro"]
 # of red, green and blue (B). It needs no handshake: pads lit on a device
 # just switched on. All eight tints were seen on the device, dim and bright;
 # of the rest, playing (green) and muted (red) bright, selected dim.
+# Seen on the device 2026-12-03: a button keeps the light the host gave it
+# through a press and a release, so nothing need be sent again. A strip
+# button's light belongs to its bank and shows only while that bank is the
+# current one, which is why a light is sent to all four. Tap did not light.
 [lights]
 bright = 0x40
 playing = 0x0C
