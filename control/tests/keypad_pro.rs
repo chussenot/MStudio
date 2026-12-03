@@ -512,3 +512,21 @@ fn a_fader_takes_hold_only_when_it_reaches_its_parameter() {
     assert_eq!(slide(&mut mapper, 127), approach(true));
     assert_eq!(mapper.params()[usize::from(gain.0)].value, held);
 }
+
+#[test]
+fn every_cutoff_is_an_offset_in_octaves() {
+    let (_, mapper) = setup();
+    for p in mapper
+        .params()
+        .iter()
+        .filter(|p| p.name.ends_with(".cutoff"))
+    {
+        assert!(
+            p.min >= -8.0 && p.max <= 8.0,
+            "{} runs {}..{}",
+            p.name,
+            p.min,
+            p.max
+        );
+    }
+}
