@@ -137,6 +137,37 @@ enum Wire {
     Root,
 }
 
+/// The sustain pedal: while it is down, notes let go are held back, and
+/// they end together when it comes up. The engine has no pedal of its own.
+#[derive(Default)]
+struct Sustain {
+    down: bool,
+    held: Vec<(u8, f32)>,
+}
+
+impl Sustain {
+    /// The note-off for a note let go, or `None` while the pedal holds it.
+    fn release(&mut self, instrument: u8, pitch: f32) -> Option<LiveEvent> {
+        if self.down {
+            self.held.push((instrument, pitch));
+            return None;
+        }
+        Some(LiveEvent::NoteOff { instrument, pitch })
+    }
+
+    /// The pedal goes down or up; up ends every note it held.
+    fn pedal(&mut self, down: bool) -> Vec<LiveEvent> {
+        self.down = down;
+        if down {
+            return Vec::new();
+        }
+        self.held
+            .drain(..)
+            .map(|(instrument, pitch)| LiveEvent::NoteOff { instrument, pitch })
+            .collect()
+    }
+}
+
 /// The mixer's switches, and the gain each bus's fader asked for.
 struct Mix {
     gain: Vec<f32>,
@@ -621,6 +652,7 @@ fn main() -> ExitCode {
     // root, and the note each sounding step was started with.
     let (mut scale, mut root) = (0_usize, 0_u8);
     let mut sounding: HashMap<u16, f32> = HashMap::new();
+    let mut sustain = Sustain::default();
     // When TAP was last tapped, for the tempo.
     let mut taps: Vec<Instant> = Vec::new();
     // The controls held down, for their pressed look.
@@ -792,12 +824,9 @@ fn main() -> ExitCode {
                     }
                     // Released at the pitch it was started with, whatever
                     // the scale has become since.
-                    Some(Command::Stop { step }) => {
-                        sounding.remove(&step).map(|pitch| LiveEvent::NoteOff {
-                            instrument: keys,
-                            pitch,
-                        })
-                    }
+                    Some(Command::Stop { step }) => sounding
+                        .remove(&step)
+                        .and_then(|pitch| sustain.release(keys, pitch)),
                     // A fader that has not reached its parameter yet: show
                     // where the parameter stands, and which way to go.
                     Some(Command::Approach { param, above }) => {
@@ -925,10 +954,21 @@ fn main() -> ExitCode {
                         })
                     }
                     Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
-                        Some(LiveEvent::NoteOff {
-                            instrument: keys,
-                            pitch: f32::from(note),
-                        })
+                        sustain.release(keys, f32::from(note))
+                    }
+                    // The SUS button: the sustain controller, on the keys' channel.
+                    Message::ControlChange {
+                        controller: 64,
+                        value,
+                        ..
+                    } => {
+                        for event in sustain.pedal(value >= 64) {
+                            let _ = rig.send(event);
+                        }
+                        let state = if sustain.down { "on" } else { "off" };
+                        moved = ("sustain".to_owned(), state.to_owned());
+                        trace.push_str(",\"engine\":\"sustain\"");
+                        None
                     }
                     // The modulation wheel opens the filter three octaves.
                     Message::ControlChange {
@@ -1053,6 +1093,29 @@ mod tests {
             tapped_tempo(&at(&[0, 1900, 2400, 2900, 3400, 3900])),
             Some(120.0)
         );
+    }
+
+    #[test]
+    fn the_pedal_holds_notes_let_go_and_ends_them_together() {
+        let mut pedal = Sustain::default();
+        // Up: a note let go ends at once.
+        assert!(pedal.release(3, 60.0).is_some());
+        // Down: three notes let go are held.
+        assert!(pedal.pedal(true).is_empty());
+        for pitch in [60.0, 64.0, 67.0] {
+            assert_eq!(pedal.release(3, pitch), None);
+        }
+        // Up again: they end together, and only once.
+        let ended = pedal.pedal(false);
+        assert_eq!(ended.len(), 3);
+        assert_eq!(
+            ended[2],
+            LiveEvent::NoteOff {
+                instrument: 3,
+                pitch: 67.0
+            }
+        );
+        assert!(pedal.pedal(false).is_empty());
     }
 
     #[test]
