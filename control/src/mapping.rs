@@ -635,9 +635,14 @@ impl Mapper {
                 self.held.remove(&control);
                 let since = self.pressed_at.remove(&control).unwrap_or(now_ms);
                 let quick = now_ms.saturating_sub(since) < self.hold_ms;
-                // The mode it held open closes, back to the one before.
+                // The mode it held open closes, back to the one before;
+                // unless a control in it chose another, which then stays.
                 if let Some((_, before)) = self.back.filter(|(by, _)| *by == control) {
                     self.back = None;
+                    let opened = self.holds[usize::from(before)].get(&control).copied();
+                    if !matches!(opened, Some(Bound::Mode { mode }) if mode == self.mode) {
+                        return None;
+                    }
                     self.mode = before;
                     let tap = quick.then(|| self.taps[usize::from(before)].get(&control).copied());
                     if let Some(Some(tap)) = tap {

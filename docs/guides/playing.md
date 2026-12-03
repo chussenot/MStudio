@@ -31,6 +31,7 @@ value and the way to go: `0.00 go up` (see [Faders do not jump](#faders-do-not-j
 | Control | Does |
 |---|---|
 | **Scene** | Steps through the four modes. The device lights the mode's LED, 1 to 4, beside it |
+| **Scene held** | The first four pads light, one a mode: instrument, mixer, design, performance. A pad chooses, and the mode stays when Scene is let go; let go with no choice, back to where it was. The device's LED has already stepped to the next bank, and does not follow the choice |
 | **Keys** | Play the chosen instrument |
 | **Modulation wheel** | Opens the instrument's filter, up to three octaves |
 | **Pitch wheel** | Bends a tone each way. *The unit here sends nothing from it: open question* |

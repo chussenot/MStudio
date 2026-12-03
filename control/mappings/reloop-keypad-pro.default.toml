@@ -103,27 +103,37 @@ target = "mixer"
 # banks, lights the bank's LED and says which one it is on (`strip_bank`).
 # The surface so always shows the mode it is in. Sequencer and generative
 # have no bank: nothing in the engine answers them yet.
+# Held, Scene shows the modes on the pads instead (the `scenes` mode).
+[[global]]
+control = "strip_bank"
+on = "hold"
+action = "mode"
+target = "scenes"
 [[global]]
 control = "strip_bank"
 index = 0
+on = "tap"
 action = "mode"
 target = "instrument"
 
 [[global]]
 control = "strip_bank"
 index = 1
+on = "tap"
 action = "mode"
 target = "mixer"
 
 [[global]]
 control = "strip_bank"
 index = 2
+on = "tap"
 action = "mode"
 target = "design"
 
 [[global]]
 control = "strip_bank"
 index = 3
+on = "tap"
 action = "mode"
 target = "performance"
 
@@ -807,3 +817,37 @@ target = "gen.seed"
 min = 0.0
 max = 9999.0
 step = 1.0
+
+# ------------------------------------------------- Scene held: the modes
+# While Scene is held, the first four pads choose the mode, each in its
+# colour; the mode chosen stays when Scene is let go.
+[[mode]]
+name = "scenes"
+
+[[mode.bind]]
+control = "pad"
+index = 0
+action = "mode"
+target = "instrument"
+light = "playing"
+
+[[mode.bind]]
+control = "pad"
+index = 1
+action = "mode"
+target = "mixer"
+light = "selected"
+
+[[mode.bind]]
+control = "pad"
+index = 2
+action = "mode"
+target = "design"
+light = "design"
+
+[[mode.bind]]
+control = "pad"
+index = 3
+action = "mode"
+target = "performance"
+light = "focus"
