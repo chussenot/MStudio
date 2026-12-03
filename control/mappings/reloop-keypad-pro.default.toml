@@ -115,6 +115,16 @@ target = "performance"
 [[mode]]
 name = "instrument"
 
+# The navigation knob picks which of the rig's instruments the keys play;
+# the strips follow it. The studio holds it to the rig's instruments.
+[[mode.bind]]
+control = "nav"
+action = "nudge"
+target = "keys.instrument"
+min = 0.0
+max = 127.0
+step = 1.0
+
 [[mode.bind]]
 control = "pad"
 action = "trigger"

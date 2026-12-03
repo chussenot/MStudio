@@ -134,6 +134,8 @@ enum Wire {
     Solo(u8),
     /// Which scale the pads play, and from which note: the studio's own.
     Scale,
+    /// Which of the rig's instruments the keys play.
+    Instrument,
     Root,
 }
 
@@ -241,6 +243,7 @@ fn paint(
 fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) -> Option<Wire> {
     match name {
         "scale.type" => return Some(Wire::Scale),
+        "keys.instrument" => return Some(Wire::Instrument),
         "scale.root" => return Some(Wire::Root),
         _ => {}
     }
@@ -463,6 +466,17 @@ fn show(
     });
 }
 
+/// Where each of the mapping's parameters lands, `keys` being the played
+/// instrument; `None` for one the engine has no use for.
+fn wiring(mapper: &Mapper, keys: u8, buses: usize, aux: &[String]) -> Vec<(Option<Wire>, bool)> {
+    let aux = |name: &str| aux.iter().position(|a| a == name).map(|at| at as u8);
+    mapper
+        .params()
+        .iter()
+        .map(|p| (wire(&p.name, keys, buses, aux), false))
+        .collect()
+}
+
 /// Which of `names` to open: the first that holds one of `wanted`,
 /// whatever the case.
 fn pick(names: &[String], wanted: &[String]) -> Option<usize> {
@@ -547,14 +561,16 @@ fn main() -> ExitCode {
         .collect();
     let buses = rig.names(TargetKind::Bus).len();
     // Every parameter of the mapping, resolved once; `None` is told once.
-    let mut wires: Vec<(Option<Wire>, bool)> = mapper
-        .params()
-        .iter()
-        .map(|p| {
-            let aux = |name: &str| index_of(TargetKind::Aux, name);
-            (wire(&p.name, keys, buses, aux), false)
-        })
-        .collect();
+    let instruments = rig.names(TargetKind::Instrument).to_vec();
+    let aux_names = rig.names(TargetKind::Aux).to_vec();
+    let mut keys = keys;
+    let mut wires = wiring(&mapper, keys, buses, &aux_names);
+    // The knob that picks the instrument starts on the one being played.
+    if let Some(param) = mapper.param("keys.instrument") {
+        mapper.sync_param(param, f32::from(keys));
+    }
+    // An instrument picked while a message is handled, taken up after it.
+    let mut picked: Option<u8> = None;
     let late = bluetooth_audio();
     if late {
         eprintln!(
@@ -666,7 +682,9 @@ fn main() -> ExitCode {
     // The scale the pads play in the modes that bind them to `play`, its
     // root, and the note each sounding step was started with.
     let (mut scale, mut root) = (0_usize, 0_u8);
-    let mut sounding: HashMap<u16, f32> = HashMap::new();
+    let mut sounding: HashMap<u16, (u8, f32)> = HashMap::new();
+    // The instrument each key down was started on, to end it there.
+    let mut keys_down: HashMap<u8, u8> = HashMap::new();
     let mut sustain = Sustain::default();
     let mut shape = 0_usize;
     // When TAP was last tapped, for the tempo.
@@ -738,6 +756,17 @@ fn main() -> ExitCode {
         }
         let now = surface.at(started.elapsed().as_millis() as u64);
         show(&mut lights, &profile, &mut differ, &now, usize::MAX);
+        // An instrument was picked: the keys and the instrument's controls
+        // follow it; notes already sounding end where they started.
+        if let Some(at) = picked.take() {
+            keys = at;
+            name = instruments[usize::from(at)].clone();
+            wires = wiring(&mapper, keys, buses, &aux_names);
+            if let Some(param) = mapper.param("keys.instrument") {
+                mapper.sync_param(param, f32::from(at));
+            }
+            moved = ("instrument".to_owned(), name.clone());
+        }
         let mode = &mapper.modes()[usize::from(mapper.mode())];
         screen.lines = vec![mode.clone(), name.clone(), moved.0.clone(), moved.1.clone()];
         if let Some(page) = &page {
@@ -831,7 +860,7 @@ fn main() -> ExitCode {
                     }
                     Some(Command::Play { step, velocity }) => {
                         let pitch = pitch_of(SCALES[scale].1, root, step);
-                        sounding.insert(step, pitch);
+                        sounding.insert(step, (keys, pitch));
                         Some(LiveEvent::NoteOn {
                             instrument: keys,
                             pitch,
@@ -842,7 +871,7 @@ fn main() -> ExitCode {
                     // the scale has become since.
                     Some(Command::Stop { step }) => sounding
                         .remove(&step)
-                        .and_then(|pitch| sustain.release(keys, pitch)),
+                        .and_then(|(instrument, pitch)| sustain.release(instrument, pitch)),
                     // A fader that has not reached its parameter yet: show
                     // where the parameter stands, and which way to go.
                     Some(Command::Approach { param, above }) => {
@@ -866,6 +895,11 @@ fn main() -> ExitCode {
                                     param: Param::Gain,
                                     value: mix.level(usize::from(bus)),
                                 })
+                            }
+                            Some(Wire::Instrument) => {
+                                let at = (value.max(0.0) as usize).min(instruments.len() - 1);
+                                picked = Some(at as u8);
+                                None
                             }
                             Some(wire @ (Wire::Scale | Wire::Root)) => {
                                 match wire {
@@ -966,6 +1000,7 @@ fn main() -> ExitCode {
                 // Not the surface's: the keys and the wheels, played as they are.
                 match message {
                     Message::NoteOn { note, velocity, .. } if velocity > 0 => {
+                        keys_down.insert(note, keys);
                         Some(LiveEvent::NoteOn {
                             instrument: keys,
                             pitch: f32::from(note),
@@ -973,7 +1008,8 @@ fn main() -> ExitCode {
                         })
                     }
                     Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
-                        sustain.release(keys, f32::from(note))
+                        let instrument = keys_down.remove(&note).unwrap_or(keys);
+                        sustain.release(instrument, f32::from(note))
                     }
                     // The SUS button: the sustain controller, on the keys' channel.
                     Message::ControlChange {
@@ -1152,6 +1188,24 @@ mod tests {
         // A soft hit of 40 is louder in soft, quieter in hard.
         assert!(at("soft", 40) > 40 && at("hard", 40) < 40);
         assert_eq!([at("soft", 127), at("hard", 127)], [127, 127]);
+    }
+
+    #[test]
+    fn the_instruments_controls_follow_the_instrument_played() {
+        let profile = Profile::from_toml(PROFILE).unwrap();
+        let mapper = Mapper::from_toml(MAPPING, &profile).unwrap();
+        let aux = ["hall".to_owned(), "echo".to_owned()];
+        let at = |keys| {
+            let wires = wiring(&mapper, keys, 6, &aux);
+            wires[usize::from(mapper.param("instrument.cutoff").unwrap().0)].0
+        };
+        assert_eq!(at(3), Some(Wire::Set(Target::Instrument(3), Param::Cutoff)));
+        assert_eq!(at(9), Some(Wire::Set(Target::Instrument(9), Param::Cutoff)));
+        let pick = mapper.param("keys.instrument").unwrap();
+        assert_eq!(
+            wiring(&mapper, 9, 6, &aux)[usize::from(pick.0)].0,
+            Some(Wire::Instrument)
+        );
     }
 
     #[test]
