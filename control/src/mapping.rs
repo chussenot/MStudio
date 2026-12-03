@@ -215,6 +215,9 @@ fn one() -> f32 {
 #[serde(deny_unknown_fields)]
 struct ModeFile {
     name: String,
+    /// Another mode whose bindings this one starts from: a page of a mode
+    /// shares its pads and knobs, and binds its own encoders.
+    base: Option<String>,
     #[serde(default)]
     bind: Vec<Bind>,
 }
@@ -354,9 +357,24 @@ impl Mapper {
             let mut table: HashMap<ControlId, Bound> = HashMap::new();
             let mut lit: HashMap<ControlId, Lighting> = HashMap::new();
             let mut reset: HashMap<ControlId, ParamId> = HashMap::new();
-            // Global first, then the mode's own, which may replace them;
-            // within one layer a control is bound once.
-            for (layer, list) in [("global", &file.global), (mode.name.as_str(), &mode.bind)] {
+            // Global first, then the mode it builds on, then its own; a later
+            // layer may replace an earlier one, and within one layer a
+            // control is bound once.
+            let mut layers = vec![("global", &file.global)];
+            if let Some(base) = &mode.base {
+                let Some(under) = file.mode.iter().find(|m| &m.name == base) else {
+                    return err(format!("mode `{}`: base `{base}` is not a mode", mode.name));
+                };
+                if under.base.is_some() || under.name == mode.name {
+                    return err(format!(
+                        "mode `{}`: base `{base}` builds on another mode itself",
+                        mode.name
+                    ));
+                }
+                layers.push((base.as_str(), &under.bind));
+            }
+            layers.push((mode.name.as_str(), &mode.bind));
+            for (layer, list) in layers {
                 let mut seen: Vec<ControlId> = Vec::new();
                 for bind in list {
                     let wher = format!("{layer}: `{}`", bind.control);

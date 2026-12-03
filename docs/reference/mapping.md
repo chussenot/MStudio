@@ -19,7 +19,12 @@ every name is resolved there, so a typo is an error at start.
 | `shift` | The control group held to reach a second job (its first control) |
 | `takeover` | `pickup`: a fader takes hold only when it reaches its parameter. `jump` (default): it sets it at once |
 | `[[global]]` | Bindings that hold in every mode, unless a mode binds the same control |
-| `[[mode]]` | A mode: a `name` and its `[[mode.bind]]` bindings. 1 to 255 modes |
+| `[[mode]]` | A mode: a `name`, an optional `base`, and its `[[mode.bind]]` bindings. 1 to 255 modes |
+
+A mode with `base = "<mode>"` starts from that mode's bindings and replaces
+the ones it binds itself: this is how the design mode's three pages share
+the pads, the knobs and the faders, and bind only their own encoders and
+page buttons. A base cannot have a base of its own.
 
 ## A binding
 
@@ -90,7 +95,7 @@ debug page.
 
 | Name | Reaches |
 |---|---|
-| `instrument.<p>`, `patch.<p>` | The instrument the keys play. `<p>`: `gain`, `cutoff` (octaves), `pitch` (cents), `pan`, `res`, `attack`, `decay`, `sustain`, `release`, `fenv`, `drive`, `sub`, `lfo1.rate`, `lfo1.cutoff`, or `send.<aux>` |
+| `instrument.<p>`, `patch.<p>` | The instrument the keys play. `<p>`: `gain`, `cutoff` (octaves), `pitch` (cents), `pan`, `res`, `attack`, `decay`, `sustain`, `release`, `fenv`, `fattack`, `fdecay`, `fsustain`, `frelease`, `drive`, `sub`, `noise`, `pw`, `glide`, `lfo1.rate`, `lfo1.pitch`, `lfo1.cutoff`, `lfo1.amp`, the same for `lfo2`, or `send.<aux>` |
 | `bus.<n>.<p>` | The rig's n-th bus: `gain`, `pan`, `send.<aux>`, and `mute`, `solo` |
 | `master.gain` | The master |
 | `keys.instrument` | Which instrument the keys play |

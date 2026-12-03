@@ -220,6 +220,8 @@ fn every_mode_of_the_design_is_in_the_mapping() {
             "mixer",
             "sequencer",
             "design",
+            "design.env",
+            "design.lfo",
             "performance",
             "generative"
         ]
@@ -546,4 +548,49 @@ fn a_latching_button_is_pressed_on_both_of_its_values() {
             })
         );
     }
+}
+
+#[test]
+fn the_design_mode_has_three_pages_on_the_strip_buttons() {
+    let (mock, mut mapper) = setup();
+    let p = mock.profile();
+    let mode = |m: &Mapper| m.modes()[usize::from(m.mode())].clone();
+    play(&mock, &mut mapper, mock.press("strip_bank", 2, 127));
+    assert_eq!(mode(&mapper), "design");
+    let moves = |m: &mut Mapper| match play(&mock, m, mock.turn("encoder", 0, 1)) {
+        Some(Command::SetParam { param, .. }) => m.params()[usize::from(param.0)].name.clone(),
+        other => panic!("not a parameter: {other:?}"),
+    };
+    assert_eq!(moves(&mut mapper), "patch.cutoff");
+    // White button 2 is the envelopes, 3 the LFOs; each page's button is lit apart.
+    play(&mock, &mut mapper, mock.press("strip_select", 1, 127));
+    assert_eq!(mode(&mapper), "design.env");
+    assert_eq!(moves(&mut mapper), "patch.attack");
+    let look = |m: &Mapper, i| {
+        let c = p.control("strip_select", i).unwrap();
+        m.lights().find(|l| l.control == c).unwrap().meaning
+    };
+    assert_eq!(
+        [look(&mapper, 0), look(&mapper, 1)],
+        [Meaning::Selected, Meaning::Focus]
+    );
+    play(&mock, &mut mapper, mock.press("strip_select", 2, 127));
+    assert_eq!(moves(&mut mapper), "patch.lfo1.rate");
+    // The pages keep the design mode's pads and knob.
+    assert!(matches!(
+        play(&mock, &mut mapper, mock.press("pad", 0, 90)),
+        Some(Command::Play { step: 0, .. })
+    ));
+    play(&mock, &mut mapper, mock.press("strip_select", 0, 127));
+    assert_eq!(mode(&mapper), "design");
+}
+
+#[test]
+fn a_mode_cannot_build_on_a_mode_that_is_not_there() {
+    let profile = Profile::from_toml(PROFILE).unwrap();
+    let broken = MAPPING.replacen("base = \"design\"", "base = \"desing\"", 1);
+    let err = Mapper::from_toml(&broken, &profile)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("`desing` is not a mode"), "{err}");
 }

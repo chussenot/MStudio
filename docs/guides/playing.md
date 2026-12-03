@@ -71,8 +71,19 @@ drums, bass, keys. Strips 7 and 8 have no bus.
 | Pads | Play the instrument in a scale, rising from pad 1. Pads are violet, the root notes blue |
 | Navigation knob | Chooses the scale: chromatic, major, minor, pentatonic, minor pentatonic, dorian, mixolydian, major blues, minor blues |
 | SHIFT + navigation knob | Chooses the root note, C to B |
-| Big knobs 1 to 8 | Filter cutoff (−4 to +4 octaves), resonance, filter envelope, *detune*, drive, LFO 1 rate, LFO 1 to cutoff, sub oscillator |
+| White buttons 1 to 3 | Choose the page of the big knobs: tone, envelopes, LFOs. The current page's button is white, the others blue; the display's first row names it (`design`, `design.env`, `design.lfo`) |
+| Big knobs 1 to 8 | The page's eight parameters (below) |
 | Faders | *Macros: not wired to the engine yet* |
+
+| Page | Big knobs 1 to 8 |
+|---|---|
+| 1, tone | Filter cutoff (−4 to +4 octaves), resonance, filter envelope, drive, sub oscillator, noise, pulse width, glide |
+| 2, envelopes | Attack, decay, sustain, release; then the filter envelope's attack, decay, sustain, release |
+| 3, LFOs | LFO 1 rate, to pitch, to cutoff, to level; the same for LFO 2 |
+
+Every value is an offset from what the rig's instrument was written with.
+A sampled instrument takes envelope changes from its next note; a synth
+hears them at once. Coming back to the design mode starts on page 1.
 
 ## Performance mode (LED 4)
 
