@@ -687,6 +687,11 @@ fn main() -> ExitCode {
     let mut keys_down: HashMap<u8, u8> = HashMap::new();
     let mut sustain = Sustain::default();
     let mut shape = 0_usize;
+    // Whether the device's own arpeggiator runs: its ARP button is 127
+    // while on and 0 while off. While it runs, the device latches notes
+    // on SUS itself, and turns its navigation knob into the arpeggio's
+    // velocity, sending what SHIFT + VEL sends.
+    let mut arp_on = false;
     // When TAP was last tapped, for the tempo.
     let mut taps: Vec<Instant> = Vec::new();
     // The controls held down, for their pressed look.
@@ -841,7 +846,20 @@ fn main() -> ExitCode {
                     ControlEvent::Released { .. } => drop(held.remove(&id)),
                     _ => {}
                 }
-                let command = mapper.handle(&control);
+                let group = profile.group_of(id).name.as_str();
+                if group == "arp" {
+                    arp_on = matches!(control, ControlEvent::Pressed { .. });
+                    moved = (
+                        "arp".to_owned(),
+                        if arp_on { "on" } else { "off" }.to_owned(),
+                    );
+                }
+                // The device's arpeggio velocity, not SHIFT + VEL: the device's.
+                let command = if group == "velocity" && arp_on {
+                    None
+                } else {
+                    mapper.handle(&control)
+                };
                 if let Some(command) = command {
                     let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));
                 }
@@ -1017,7 +1035,11 @@ fn main() -> ExitCode {
                         value,
                         ..
                     } => {
-                        for event in sustain.pedal(value >= 64) {
+                        // With the arpeggiator on, SUS latches it in the
+                        // device: hold nothing more here. Letting go still
+                        // ends what was held before.
+                        let down = value >= 64 && !arp_on;
+                        for event in sustain.pedal(down) {
                             let _ = rig.send(event);
                         }
                         let state = if sustain.down { "on" } else { "off" };

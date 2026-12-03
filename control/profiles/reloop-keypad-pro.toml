@@ -255,7 +255,7 @@ name = "arp"
 encoding = "button"
 channel = 2
 number = 108
-source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. Seen at 127 only."
+source = "Captured 2026-12-02 (captures/guided-1796243917.json): 127 down, 0 up. Seen at 127 only. Seen 2026-12-03: 127 when the device's arpeggiator goes on, 0 when it goes off. While it runs, SUS latches the arpeggio in the device, and the navigation knob sets the arpeggio's velocity, sending controller 110 like SHIFT + VEL."
 
 [[control]]
 name = "velocity"
