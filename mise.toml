@@ -76,3 +76,12 @@ run = [
 description = "Play the live rig from the Reloop Keypad Pro"
 dir = "studio"
 run = "cargo run --release --"
+
+# The documentation site, MkDocs Material through uv: nothing to install.
+[tasks.docs]
+description = "Build the documentation site into site/, failing on any warning"
+run = "uvx --with mkdocs-material mkdocs build --strict"
+
+[tasks.docs-serve]
+description = "Serve the documentation on http://127.0.0.1:8000, rebuilding as files change"
+run = "uvx --with mkdocs-material mkdocs serve"

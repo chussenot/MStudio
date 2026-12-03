@@ -1,3 +1,8 @@
+---
+title: "Learning a device"
+description: "A proposal, not built: a walk that writes the profile of a controller MStudio does not know."
+---
+
 # Learning a device: a proposal
 
 **Not built.** This describes a way for MStudio to write the profile of a

@@ -1,3 +1,8 @@
+---
+title: "The Reloop Keypad Pro"
+description: "The controller MStudio plays: what it is, what is known about it, and where each fact came from."
+---
+
 # Reloop Keypad Pro in MStudio
 
 Preparation for making the Keypad Pro a native control surface for MStudio

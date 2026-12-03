@@ -1,3 +1,8 @@
+---
+title: "Investigation"
+description: "The steps to check every fact about the device on the device itself."
+---
+
 # Hardware investigation
 
 To run when the Keypad Pro is connected to the Linux machine. **None of it

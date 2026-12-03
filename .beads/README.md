@@ -1,3 +1,8 @@
+---
+title: "The beads directory"
+description: "What the .beads directory holds and how the tracker is used."
+---
+
 # Beads - AI-Native Issue Tracking
 
 Welcome to Beads! This repository uses **Beads** for issue tracking - a modern, AI-native tool designed to live directly in your codebase alongside your code.

@@ -1,3 +1,8 @@
+---
+title: "References"
+description: "The sources the device notes rest on, and the dependency decisions."
+---
+
 # References
 
 ## Controller implementations

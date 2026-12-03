@@ -1,3 +1,8 @@
+---
+title: "Captures"
+description: "What the Keypad Pro was recorded sending, file by file."
+---
+
 # Captures
 
 Raw bytes from the device (`amidi -d`, hex), each file headed by what was
