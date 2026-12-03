@@ -871,7 +871,7 @@ fn main() -> ExitCode {
                 let command = if group == "velocity" && arp_on {
                     None
                 } else {
-                    mapper.handle(&control)
+                    mapper.handle_at(&control, started.elapsed().as_millis() as u64)
                 };
                 if let Some(command) = command {
                     let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));

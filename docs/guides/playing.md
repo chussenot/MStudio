@@ -39,6 +39,7 @@ value and the way to go: `0.00 go up` (see [Faders do not jump](#faders-do-not-j
 | **SHIFT + VEL** | Steps the velocity shape: `soft` (soft hits louder), `hard` (it takes a hard hit), `fixed` (all at 100), `linear` |
 | **VEL** | The device's own switch: everything at full velocity, or as played |
 | **TAP** | Tap a few times in time: the tempo shows on the display and the device's arpeggiator follows it |
+| **PERFORM** | Tapped: back to the instrument mode. Held: the mixer, until it is let go, then back to the mode before |
 | **ARP** | The device's own arpeggiator. While it runs, MStudio leaves SUS and the navigation knob to the device |
 
 ## Instrument mode (LED 1)

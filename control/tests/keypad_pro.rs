@@ -28,6 +28,13 @@ fn play(mock: &MockController, mapper: &mut Mapper, bytes: [u8; 3]) -> Option<Co
     mapper.handle(&event)
 }
 
+/// `play`, at a moment in milliseconds.
+fn play_at(mock: &MockController, mapper: &mut Mapper, bytes: [u8; 3], ms: u64) -> Option<Command> {
+    let message = Message::parse(&bytes).expect("the mock sends MIDI");
+    let event = mock.profile().decode(&message)?;
+    mapper.handle_at(&event, ms)
+}
+
 #[test]
 fn the_profile_says_it_is_unverified() {
     let (mock, _) = setup();
@@ -593,4 +600,41 @@ fn a_mode_cannot_build_on_a_mode_that_is_not_there() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("`desing` is not a mode"), "{err}");
+}
+
+#[test]
+fn perform_tapped_goes_to_the_instrument_and_held_shows_the_mixer_while_down() {
+    let (mock, mut mapper) = setup();
+    let mode = |m: &Mapper, name: &str| m.modes().iter().position(|n| n == name).unwrap() as u8;
+    let (instrument, mixer, design) = (
+        mode(&mapper, "instrument"),
+        mode(&mapper, "mixer"),
+        mode(&mapper, "design"),
+    );
+    play(&mock, &mut mapper, mock.press("strip_bank", 2, 127));
+    assert_eq!(mapper.mode(), design);
+
+    // Held: the mixer opens at once, and closes on release.
+    let down = play_at(&mock, &mut mapper, mock.press("perform", 0, 127), 1000);
+    assert_eq!(down, Some(Command::Mode { mode: mixer }));
+    let up = play_at(&mock, &mut mapper, mock.release("perform", 0), 1900);
+    assert_eq!(up, Some(Command::Mode { mode: design }));
+
+    // Tapped: the mixer flashes open, then the tap goes to the instrument.
+    play_at(&mock, &mut mapper, mock.press("perform", 0, 127), 3000);
+    let up = play_at(&mock, &mut mapper, mock.release("perform", 0), 3100);
+    assert_eq!(up, Some(Command::Mode { mode: instrument }));
+    assert_eq!(mapper.mode(), instrument);
+}
+
+#[test]
+fn a_tap_or_a_hold_fires_only_a_toggle_an_invoke_or_a_mode() {
+    let (mock, _) = setup();
+    let broken = MAPPING.replacen(
+        "control = \"master_fader\"\n",
+        "control = \"master_fader\"\non = \"hold\"\n",
+        1,
+    );
+    let error = Mapper::from_toml(&broken, mock.profile()).err().unwrap();
+    assert!(error.to_string().contains("tap or a hold"), "{error}");
 }

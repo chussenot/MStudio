@@ -18,6 +18,7 @@ every name is resolved there, so a typo is an error at start.
 | `start_mode` | The mode at start |
 | `shift` | The control group held to reach a second job (its first control) |
 | `takeover` | `pickup`: a fader takes hold only when it reaches its parameter. `jump` (default): it sets it at once |
+| `hold_ms` | A press shorter than this, in milliseconds, is a tap; longer, a hold (400) |
 | `[[global]]` | Bindings that hold in every mode, unless a mode binds the same control |
 | `[[mode]]` | A mode: a `name`, an optional `base`, and its `[[mode.bind]]` bindings. 1 to 255 modes |
 
@@ -56,6 +57,7 @@ reset_on = "encoder_push"   # pressed with shift: back to default
 | `light` | The control's light in this mode: `playing`, `selected`, `pending`, `muted`, `design`, `focus`, or `tint` (a colour of its own a control). No light, no light: a lit button is one that does something |
 | `pressed` | The light while the control is held; the same, brighter, without it |
 | `motion` | `steady`, `pulse` (a slow blink) or `blink` (a fast one) |
+| `on` | `press` (default), `tap` or `hold`. A button may have a tap and a hold side by side; only `toggle`, `invoke` and `mode` can be on either. A tap fires on release; a held `mode` opens on press and closes on release, back to the mode before; any other hold fires on release |
 
 | `action` | For | Makes |
 |---|---|---|

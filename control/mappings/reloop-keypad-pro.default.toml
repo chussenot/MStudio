@@ -23,6 +23,8 @@ shift = "shift"
 # reaches the parameter's value, or crosses it: nothing jumps when a control
 # is first touched, or after a change of mode.
 takeover = "pickup"
+# A press shorter than this, in milliseconds, is a tap; longer, a hold.
+hold_ms = 400
 
 # ---------------------------------------------------------- every mode
 [[global]]
@@ -82,6 +84,20 @@ target = "surface.focus"
 min = 0.0
 max = 127.0
 step = 1.0
+
+# PERFORM tapped goes to the instrument; held, it shows the mixer until it
+# is let go. `on = "tap"` or `"hold"` tells the two apart, at `hold_ms`.
+[[global]]
+control = "perform"
+on = "tap"
+action = "mode"
+target = "instrument"
+
+[[global]]
+control = "perform"
+on = "hold"
+action = "mode"
+target = "mixer"
 
 # A mode is a strip bank: the device's Scene button steps through its four
 # banks, lights the bank's LED and says which one it is on (`strip_bank`).
