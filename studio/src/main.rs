@@ -285,6 +285,19 @@ fn wire(name: &str, keys: u8, buses: usize, aux: impl Fn(&str) -> Option<u8>) ->
         "sub" => Param::Sub,
         "lfo1.rate" => Param::Lfo1Rate,
         "lfo1.cutoff" => Param::Lfo1Cutoff,
+        "lfo1.pitch" => Param::Lfo1Pitch,
+        "lfo1.amp" => Param::Lfo1Amp,
+        "lfo2.rate" => Param::Lfo2Rate,
+        "lfo2.pitch" => Param::Lfo2Pitch,
+        "lfo2.cutoff" => Param::Lfo2Cutoff,
+        "lfo2.amp" => Param::Lfo2Amp,
+        "fattack" => Param::FilterAttack,
+        "fdecay" => Param::FilterDecay,
+        "fsustain" => Param::FilterSustain,
+        "frelease" => Param::FilterRelease,
+        "noise" => Param::Noise,
+        "pw" => Param::PulseWidth,
+        "glide" => Param::Glide,
         _ => return None,
     };
     Some(Wire::Set(target, param))
@@ -858,7 +871,7 @@ fn main() -> ExitCode {
                 let command = if group == "velocity" && arp_on {
                     None
                 } else {
-                    mapper.handle(&control)
+                    mapper.handle_at(&control, started.elapsed().as_millis() as u64)
                 };
                 if let Some(command) = command {
                     let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));

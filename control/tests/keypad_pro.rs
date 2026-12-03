@@ -28,6 +28,20 @@ fn play(mock: &MockController, mapper: &mut Mapper, bytes: [u8; 3]) -> Option<Co
     mapper.handle(&event)
 }
 
+/// Scene pressed: the device announces bank `bank`, and the mode follows.
+fn scene(mock: &MockController, mapper: &mut Mapper, bank: u8) -> Option<Command> {
+    let command = play(mock, mapper, mock.press("strip_bank", bank, 127));
+    assert_eq!(play(mock, mapper, mock.release("strip_bank", bank)), None);
+    command
+}
+
+/// `play`, at a moment in milliseconds.
+fn play_at(mock: &MockController, mapper: &mut Mapper, bytes: [u8; 3], ms: u64) -> Option<Command> {
+    let message = Message::parse(&bytes).expect("the mock sends MIDI");
+    let event = mock.profile().decode(&message)?;
+    mapper.handle_at(&event, ms)
+}
+
 #[test]
 fn the_profile_says_it_is_unverified() {
     let (mock, _) = setup();
@@ -131,7 +145,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
         })
     );
 
-    let to_mixer = play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
+    let to_mixer = scene(&mock, &mut mapper, 1);
     assert_eq!(to_mixer, Some(Command::Mode { mode: 1 }));
     assert_eq!(mapper.modes()[1], "mixer");
     let bus1 = mapper.param("bus.1.gain").unwrap();
@@ -149,7 +163,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
         Some(Command::Invoke { .. })
     ));
     assert_eq!(
-        play(&mock, &mut mapper, mock.press("strip_bank", 0, 127)),
+        scene(&mock, &mut mapper, 0),
         Some(Command::Mode { mode: 0 })
     );
 }
@@ -157,7 +171,7 @@ fn the_same_fader_means_something_else_in_each_mode() {
 #[test]
 fn an_encoder_walks_its_parameter_and_stops_at_the_ends() {
     let (mock, mut mapper) = setup();
-    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
+    scene(&mock, &mut mapper, 1);
     let pan = mapper.param("bus.3.pan").unwrap();
     let step = |m: &mut Mapper, delta| play(&mock, m, mock.turn("encoder", 2, delta));
     match step(&mut mapper, 5) {
@@ -220,8 +234,11 @@ fn every_mode_of_the_design_is_in_the_mapping() {
             "mixer",
             "sequencer",
             "design",
+            "design.env",
+            "design.lfo",
             "performance",
-            "generative"
+            "generative",
+            "scenes"
         ]
     );
 }
@@ -373,7 +390,7 @@ fn a_binding_lights_its_control_and_a_toggle_only_while_it_is_on() {
     assert!(lit(&mapper, "strip_solo", 2).is_none());
 
     // In the mixer, a solo button is its switch's light.
-    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
+    scene(&mock, &mut mapper, 1);
     let solo = lit(&mapper, "strip_solo", 2).unwrap();
     assert_eq!((solo.meaning, solo.on), (Meaning::Playing, false));
     play(&mock, &mut mapper, mock.press("strip_solo", 2, 127));
@@ -429,7 +446,7 @@ fn an_encoder_pushed_down_turns_faster_and_resets_with_shift() {
 #[test]
 fn in_the_design_mode_the_pads_play_steps_and_the_knob_picks_the_scale() {
     let (mock, mut mapper) = setup();
-    play(&mock, &mut mapper, mock.press("strip_bank", 2, 127));
+    scene(&mock, &mut mapper, 2);
     assert_eq!(mapper.modes()[usize::from(mapper.mode())], "design");
     assert_eq!(
         play(&mock, &mut mapper, mock.press("pad", 3, 90)),
@@ -501,13 +518,13 @@ fn a_fader_takes_hold_only_when_it_reaches_its_parameter() {
         Some(Command::SetParam { .. })
     ));
     // In the mixer the same fader is another parameter's, and far from it.
-    play(&mock, &mut mapper, mock.press("strip_bank", 1, 127));
+    scene(&mock, &mut mapper, 1);
     assert!(matches!(
         slide(&mut mapper, 40),
         Some(Command::Approach { above: false, .. })
     ));
     // Back in the instrument mode it has lost its hold: the gain stays.
-    play(&mock, &mut mapper, mock.press("strip_bank", 0, 127));
+    scene(&mock, &mut mapper, 0);
     let held = mapper.params()[usize::from(gain.0)].value;
     assert_eq!(slide(&mut mapper, 127), approach(true));
     assert_eq!(mapper.params()[usize::from(gain.0)].value, held);
@@ -546,4 +563,161 @@ fn a_latching_button_is_pressed_on_both_of_its_values() {
             })
         );
     }
+}
+
+#[test]
+fn the_design_mode_has_three_pages_on_the_strip_buttons() {
+    let (mock, mut mapper) = setup();
+    let p = mock.profile();
+    let mode = |m: &Mapper| m.modes()[usize::from(m.mode())].clone();
+    scene(&mock, &mut mapper, 2);
+    assert_eq!(mode(&mapper), "design");
+    let moves = |m: &mut Mapper| match play(&mock, m, mock.turn("encoder", 0, 1)) {
+        Some(Command::SetParam { param, .. }) => m.params()[usize::from(param.0)].name.clone(),
+        other => panic!("not a parameter: {other:?}"),
+    };
+    assert_eq!(moves(&mut mapper), "patch.cutoff");
+    // White button 2 is the envelopes, 3 the LFOs; each page's button is lit apart.
+    play(&mock, &mut mapper, mock.press("strip_select", 1, 127));
+    assert_eq!(mode(&mapper), "design.env");
+    assert_eq!(moves(&mut mapper), "patch.attack");
+    let look = |m: &Mapper, i| {
+        let c = p.control("strip_select", i).unwrap();
+        m.lights().find(|l| l.control == c).unwrap().meaning
+    };
+    assert_eq!(
+        [look(&mapper, 0), look(&mapper, 1)],
+        [Meaning::Selected, Meaning::Focus]
+    );
+    play(&mock, &mut mapper, mock.press("strip_select", 2, 127));
+    assert_eq!(moves(&mut mapper), "patch.lfo1.rate");
+    // The pages keep the design mode's pads and knob.
+    assert!(matches!(
+        play(&mock, &mut mapper, mock.press("pad", 0, 90)),
+        Some(Command::Play { step: 0, .. })
+    ));
+    play(&mock, &mut mapper, mock.press("strip_select", 0, 127));
+    assert_eq!(mode(&mapper), "design");
+}
+
+#[test]
+fn a_mode_cannot_build_on_a_mode_that_is_not_there() {
+    let profile = Profile::from_toml(PROFILE).unwrap();
+    let broken = MAPPING.replacen("base = \"design\"", "base = \"desing\"", 1);
+    let err = Mapper::from_toml(&broken, &profile)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("`desing` is not a mode"), "{err}");
+}
+
+#[test]
+fn perform_tapped_goes_to_the_instrument_and_held_shows_the_mixer_while_down() {
+    let (mock, mut mapper) = setup();
+    let mode = |m: &Mapper, name: &str| m.modes().iter().position(|n| n == name).unwrap() as u8;
+    let (instrument, mixer, design) = (
+        mode(&mapper, "instrument"),
+        mode(&mapper, "mixer"),
+        mode(&mapper, "design"),
+    );
+    scene(&mock, &mut mapper, 2);
+    assert_eq!(mapper.mode(), design);
+
+    // Held: the mixer opens at once, and closes on release.
+    let down = play_at(&mock, &mut mapper, mock.press("perform", 0, 127), 1000);
+    assert_eq!(down, Some(Command::Mode { mode: mixer }));
+    let up = play_at(&mock, &mut mapper, mock.release("perform", 0), 1900);
+    assert_eq!(up, Some(Command::Mode { mode: design }));
+
+    // Tapped: the mixer flashes open, then the tap goes to the instrument.
+    play_at(&mock, &mut mapper, mock.press("perform", 0, 127), 3000);
+    let up = play_at(&mock, &mut mapper, mock.release("perform", 0), 3100);
+    assert_eq!(up, Some(Command::Mode { mode: instrument }));
+    assert_eq!(mapper.mode(), instrument);
+}
+
+#[test]
+fn a_tap_or_a_hold_fires_only_a_toggle_an_invoke_or_a_mode() {
+    let (mock, _) = setup();
+    let broken = MAPPING.replacen(
+        "control = \"master_fader\"\n",
+        "control = \"master_fader\"\non = \"hold\"\n",
+        1,
+    );
+    let error = Mapper::from_toml(&broken, mock.profile()).err().unwrap();
+    assert!(error.to_string().contains("tap or a hold"), "{error}");
+}
+
+#[test]
+fn shift_scene_held_shows_the_modes_on_the_pads_and_one_of_them_stays() {
+    let (mock, mut mapper) = setup();
+    let mode = |m: &Mapper, name: &str| m.modes().iter().position(|n| n == name).unwrap() as u8;
+    let (mixer, design, scenes) = (
+        mode(&mapper, "mixer"),
+        mode(&mapper, "design"),
+        mode(&mapper, "scenes"),
+    );
+    assert_eq!(
+        scene(&mock, &mut mapper, 1),
+        Some(Command::Mode { mode: mixer })
+    );
+
+    // Held: the pads choose; the choice stays after it is let go.
+    let down = play_at(&mock, &mut mapper, mock.press("view", 0, 127), 1000);
+    assert_eq!(down, Some(Command::Mode { mode: scenes }));
+    let pads = mock.profile().control("pad", 0).unwrap().group;
+    let lit = mapper.lights().filter(|l| l.control.group == pads).count();
+    assert_eq!(lit, 4);
+    let picked = play(&mock, &mut mapper, mock.press("pad", 2, 100));
+    assert_eq!(picked, Some(Command::Mode { mode: design }));
+    play(&mock, &mut mapper, mock.release("pad", 2));
+    let up = play_at(&mock, &mut mapper, mock.release("view", 0), 2000);
+    assert_eq!(up, None);
+    assert_eq!(mapper.mode(), design);
+
+    // Held and let go with no choice: back to where it was.
+    play_at(&mock, &mut mapper, mock.press("view", 0, 127), 3000);
+    let up = play_at(&mock, &mut mapper, mock.release("view", 0), 4000);
+    assert_eq!(up, Some(Command::Mode { mode: design }));
+}
+
+#[test]
+fn shift_makes_an_encoder_fine_and_a_fader_a_fine_relative_control() {
+    let (mock, mut mapper) = setup();
+    scene(&mock, &mut mapper, 1);
+    let pan = mapper.param("bus.3.pan").unwrap();
+    let value =
+        |m: &Mapper, p: mstudio_control::mapping::ParamId| m.params()[usize::from(p.0)].value;
+    let click = |m: &mut Mapper| {
+        let before = value(m, pan);
+        play(&mock, m, mock.turn("encoder", 2, 1));
+        value(m, pan) - before
+    };
+    // Three step sizes: plain, pushed down, and with shift held.
+    let plain = click(&mut mapper);
+    play(&mock, &mut mapper, mock.press("encoder_push", 2, 127));
+    let fast = click(&mut mapper);
+    play(&mock, &mut mapper, mock.release("encoder_push", 2));
+    play(&mock, &mut mapper, mock.press("shift", 0, 127));
+    let fine = click(&mut mapper);
+    for (got, want) in [(plain, 0.02), (fast, 0.08), (fine, 0.005)] {
+        assert!((got - want).abs() < 1e-6, "{got} for {want}");
+    }
+
+    // With shift held a fader nudges from where the parameter is: no jump.
+    scene(&mock, &mut mapper, 0);
+    let gain = mapper.param("instrument.gain").unwrap();
+    let start = value(&mapper, gain);
+    let slide = |m: &mut Mapper, at| play(&mock, m, mock.slide("fader", 0, at));
+    assert_eq!(
+        slide(&mut mapper, 10),
+        None,
+        "the first move only says where it is"
+    );
+    assert!(matches!(
+        slide(&mut mapper, 30),
+        Some(Command::SetParam { .. })
+    ));
+    let p = &mapper.params()[usize::from(gain.0)];
+    let want = start + (p.max - p.min) * 20.0 / 127.0 * 0.25;
+    assert!((p.value - want).abs() < 1e-4, "{} for {want}", p.value);
 }

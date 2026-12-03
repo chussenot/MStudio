@@ -16,10 +16,16 @@ every name is resolved there, so a typo is an error at start.
 |---|---|
 | `device` | The profile's `name` |
 | `start_mode` | The mode at start |
-| `shift` | The control group held to reach a second job (its first control) |
+| `shift` | The control group held to reach a second job (its first control). Held, it also makes a `nudge` step four times finer, and a `set` control move its parameter by a quarter of its own move, from where it is |
 | `takeover` | `pickup`: a fader takes hold only when it reaches its parameter. `jump` (default): it sets it at once |
+| `hold_ms` | A press shorter than this, in milliseconds, is a tap; longer, a hold (400) |
 | `[[global]]` | Bindings that hold in every mode, unless a mode binds the same control |
-| `[[mode]]` | A mode: a `name` and its `[[mode.bind]]` bindings. 1 to 255 modes |
+| `[[mode]]` | A mode: a `name`, an optional `base`, and its `[[mode.bind]]` bindings. 1 to 255 modes |
+
+A mode with `base = "<mode>"` starts from that mode's bindings and replaces
+the ones it binds itself: this is how the design mode's three pages share
+the pads, the knobs and the faders, and bind only their own encoders and
+page buttons. A base cannot have a base of its own.
 
 ## A binding
 
@@ -51,6 +57,7 @@ reset_on = "encoder_push"   # pressed with shift: back to default
 | `light` | The control's light in this mode: `playing`, `selected`, `pending`, `muted`, `design`, `focus`, or `tint` (a colour of its own a control). No light, no light: a lit button is one that does something |
 | `pressed` | The light while the control is held; the same, brighter, without it |
 | `motion` | `steady`, `pulse` (a slow blink) or `blink` (a fast one) |
+| `on` | `press` (default), `tap` or `hold`. A button may have a tap and a hold side by side; only `toggle`, `invoke` and `mode` can be on either. A tap fires on release; a held `mode` opens on press and closes on release, back to the mode before; any other hold fires on release |
 
 | `action` | For | Makes |
 |---|---|---|
@@ -90,7 +97,7 @@ debug page.
 
 | Name | Reaches |
 |---|---|
-| `instrument.<p>`, `patch.<p>` | The instrument the keys play. `<p>`: `gain`, `cutoff` (octaves), `pitch` (cents), `pan`, `res`, `attack`, `decay`, `sustain`, `release`, `fenv`, `drive`, `sub`, `lfo1.rate`, `lfo1.cutoff`, or `send.<aux>` |
+| `instrument.<p>`, `patch.<p>` | The instrument the keys play. `<p>`: `gain`, `cutoff` (octaves), `pitch` (cents), `pan`, `res`, `attack`, `decay`, `sustain`, `release`, `fenv`, `fattack`, `fdecay`, `fsustain`, `frelease`, `drive`, `sub`, `noise`, `pw`, `glide`, `lfo1.rate`, `lfo1.pitch`, `lfo1.cutoff`, `lfo1.amp`, the same for `lfo2`, or `send.<aux>` |
 | `bus.<n>.<p>` | The rig's n-th bus: `gain`, `pan`, `send.<aux>`, and `mute`, `solo` |
 | `master.gain` | The master |
 | `keys.instrument` | Which instrument the keys play |

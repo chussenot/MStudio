@@ -23,6 +23,8 @@ shift = "shift"
 # reaches the parameter's value, or crosses it: nothing jumps when a control
 # is first touched, or after a change of mode.
 takeover = "pickup"
+# A press shorter than this, in milliseconds, is a tap; longer, a hold.
+hold_ms = 400
 
 # ---------------------------------------------------------- every mode
 [[global]]
@@ -83,10 +85,32 @@ min = 0.0
 max = 127.0
 step = 1.0
 
+# PERFORM tapped goes to the instrument; held, it shows the mixer until it
+# is let go. `on = "tap"` or `"hold"` tells the two apart, at `hold_ms`.
+[[global]]
+control = "perform"
+on = "tap"
+action = "mode"
+target = "instrument"
+
+[[global]]
+control = "perform"
+on = "hold"
+action = "mode"
+target = "mixer"
+
 # A mode is a strip bank: the device's Scene button steps through its four
 # banks, lights the bank's LED and says which one it is on (`strip_bank`).
 # The surface so always shows the mode it is in. Sequencer and generative
 # have no bank: nothing in the engine answers them yet.
+# Held, SHIFT + Scene (`view`) shows the modes on the pads (the `scenes`
+# mode). Scene alone cannot: the device steps its bank on every press.
+[[global]]
+control = "view"
+on = "hold"
+action = "mode"
+target = "scenes"
+
 [[global]]
 control = "strip_bank"
 index = 0
@@ -324,15 +348,20 @@ default = 114.0
 [[mode]]
 name = "design"
 
+# The design mode has three pages of the played instrument's sound, eight
+# parameters each on the strips' encoders: tone, envelopes, LFOs. A strip's
+# white button 1 to 3 picks a page, lit white for the current one and blue
+# for the others. The pages share the pads, the knobs and the faders.
+#
+# The pads play the instrument in a scale, a step each from pad 1 up; the
+# root notes are lit apart. The navigation knob picks the scale, and with
+# SHIFT held, the root note.
 [[mode.bind]]
 control = "pad"
 action = "play"
 light = "design"
 slot = 0
 
-# The pads play the instrument in a scale, a step each from pad 1 up; the
-# root notes are lit apart. The navigation knob picks the scale, and with
-# SHIFT held, the root note.
 [[mode.bind]]
 control = "nav"
 action = "nudge"
@@ -349,6 +378,35 @@ min = 0.0
 max = 11.0
 step = 1.0
 
+[[mode.bind]]
+control = "fader"
+action = "set"
+target = "macro.{n}"
+min = 0.0
+max = 1.0
+
+[[mode.bind]]
+control = "strip_select"
+index = 0
+action = "mode"
+target = "design"
+light = "focus"
+
+[[mode.bind]]
+control = "strip_select"
+index = 1
+action = "mode"
+target = "design.env"
+light = "selected"
+
+[[mode.bind]]
+control = "strip_select"
+index = 2
+action = "mode"
+target = "design.lfo"
+light = "selected"
+
+# Page 1, tone: filter, drive, sub oscillator, noise, pulse width, glide.
 [[mode.bind]]
 control = "encoder"
 index = 0
@@ -390,10 +448,10 @@ index = 3
 action = "nudge"
 fast_while = "encoder_push"
 reset_on = "encoder_push"
-target = "patch.detune"
+target = "patch.drive"
 min = 0.0
-max = 50.0
-step = 0.5
+max = 1.0
+step = 0.01
 
 [[mode.bind]]
 control = "encoder"
@@ -401,7 +459,7 @@ index = 4
 action = "nudge"
 fast_while = "encoder_push"
 reset_on = "encoder_push"
-target = "patch.drive"
+target = "patch.sub"
 min = 0.0
 max = 1.0
 step = 0.01
@@ -412,6 +470,182 @@ index = 5
 action = "nudge"
 fast_while = "encoder_push"
 reset_on = "encoder_push"
+target = "patch.noise"
+min = 0.0
+max = 1.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 6
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.pw"
+min = -0.45
+max = 0.45
+step = 0.01
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+index = 7
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.glide"
+min = 0.0
+max = 2.0
+step = 0.01
+
+[[mode]]
+name = "design.env"
+base = "design"
+
+# Page 2, envelopes.
+[[mode.bind]]
+control = "strip_select"
+index = 0
+action = "mode"
+target = "design"
+light = "selected"
+
+[[mode.bind]]
+control = "strip_select"
+index = 1
+action = "mode"
+target = "design.env"
+light = "focus"
+
+[[mode.bind]]
+control = "strip_select"
+index = 2
+action = "mode"
+target = "design.lfo"
+light = "selected"
+
+[[mode.bind]]
+control = "encoder"
+index = 0
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.attack"
+min = 0.0
+max = 4.0
+step = 0.005
+
+[[mode.bind]]
+control = "encoder"
+index = 1
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.decay"
+min = 0.0
+max = 4.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 2
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.sustain"
+min = -1.0
+max = 1.0
+step = 0.01
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+index = 3
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.release"
+min = 0.0
+max = 6.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 4
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.fattack"
+min = 0.0
+max = 4.0
+step = 0.005
+
+[[mode.bind]]
+control = "encoder"
+index = 5
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.fdecay"
+min = 0.0
+max = 4.0
+step = 0.01
+
+[[mode.bind]]
+control = "encoder"
+index = 6
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.fsustain"
+min = -1.0
+max = 1.0
+step = 0.01
+default = 0.0
+
+[[mode.bind]]
+control = "encoder"
+index = 7
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.frelease"
+min = 0.0
+max = 6.0
+step = 0.01
+
+[[mode]]
+name = "design.lfo"
+base = "design"
+
+# Page 3, LFOs.
+[[mode.bind]]
+control = "strip_select"
+index = 0
+action = "mode"
+target = "design"
+light = "selected"
+
+[[mode.bind]]
+control = "strip_select"
+index = 1
+action = "mode"
+target = "design.env"
+light = "selected"
+
+[[mode.bind]]
+control = "strip_select"
+index = 2
+action = "mode"
+target = "design.lfo"
+light = "focus"
+
+[[mode.bind]]
+control = "encoder"
+index = 0
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
 target = "patch.lfo1.rate"
 min = 0.0
 max = 20.0
@@ -419,7 +653,18 @@ step = 0.05
 
 [[mode.bind]]
 control = "encoder"
-index = 6
+index = 1
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.lfo1.pitch"
+min = 0.0
+max = 1200.0
+step = 5.0
+
+[[mode.bind]]
+control = "encoder"
+index = 2
 action = "nudge"
 fast_while = "encoder_push"
 reset_on = "encoder_push"
@@ -430,23 +675,59 @@ step = 0.02
 
 [[mode.bind]]
 control = "encoder"
-index = 7
+index = 3
 action = "nudge"
 fast_while = "encoder_push"
 reset_on = "encoder_push"
-target = "patch.sub"
+target = "patch.lfo1.amp"
 min = 0.0
 max = 1.0
 step = 0.01
 
 [[mode.bind]]
-control = "fader"
-action = "set"
-target = "macro.{n}"
+control = "encoder"
+index = 4
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.lfo2.rate"
+min = 0.0
+max = 20.0
+step = 0.05
+
+[[mode.bind]]
+control = "encoder"
+index = 5
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.lfo2.pitch"
+min = 0.0
+max = 1200.0
+step = 5.0
+
+[[mode.bind]]
+control = "encoder"
+index = 6
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.lfo2.cutoff"
+min = 0.0
+max = 4.0
+step = 0.02
+
+[[mode.bind]]
+control = "encoder"
+index = 7
+action = "nudge"
+fast_while = "encoder_push"
+reset_on = "encoder_push"
+target = "patch.lfo2.amp"
 min = 0.0
 max = 1.0
+step = 0.01
 
-# ------------------------------------------------------ 5. performance
 [[mode]]
 name = "performance"
 
@@ -534,3 +815,37 @@ target = "gen.seed"
 min = 0.0
 max = 9999.0
 step = 1.0
+
+# ------------------------------------------------- Scene held: the modes
+# While SHIFT + Scene is held, the first four pads choose the mode, each in its
+# colour; the mode chosen stays when Scene is let go.
+[[mode]]
+name = "scenes"
+
+[[mode.bind]]
+control = "pad"
+index = 0
+action = "mode"
+target = "instrument"
+light = "playing"
+
+[[mode.bind]]
+control = "pad"
+index = 1
+action = "mode"
+target = "mixer"
+light = "selected"
+
+[[mode.bind]]
+control = "pad"
+index = 2
+action = "mode"
+target = "design"
+light = "design"
+
+[[mode.bind]]
+control = "pad"
+index = 3
+action = "mode"
+target = "performance"
+light = "focus"

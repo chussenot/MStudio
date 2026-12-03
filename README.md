@@ -5,6 +5,8 @@ description: A live instrument made of a hardware controller and a synthesis eng
 
 # MStudio
 
+MStudio stands for Madeleine Studio.
+
 MStudio turns a MIDI controller into an instrument, and writes music for
 the same sound.
 

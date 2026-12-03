@@ -149,6 +149,9 @@ pub enum Takeover {
     Pickup,
 }
 
+/// What shift held makes of a step, or of a fader's move.
+const FINE: f32 = 0.25;
+
 /// Where an absolute control last stood, in the unit of the parameter it
 /// was moving, and whether it had hold of it.
 #[derive(Debug, Clone, Copy)]
@@ -156,6 +159,21 @@ struct Grip {
     param: ParamId,
     at: f32,
     holds: bool,
+}
+
+/// When a button's binding fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    /// As it is pressed.
+    #[default]
+    Press,
+    /// When it is let go before the mapping's `hold_ms`.
+    Tap,
+    /// When it is kept down: a `mode` binding then lasts as long as the
+    /// button is held, and the mode before comes back when it is let go.
+    /// Any other action fires when it is let go after `hold_ms`.
+    Hold,
 }
 
 /// One binding, as the file writes it.
@@ -201,6 +219,10 @@ pub struct Bind {
     /// `blink` for a fast one.
     #[serde(default)]
     pub motion: Motion,
+    /// `toggle`, `invoke` and `mode`: on a press (default), a tap or a
+    /// hold. A button may have a tap and a hold binding in one mode.
+    #[serde(default)]
+    pub on: Gesture,
     /// `set` and `nudge`: the control works the other way round. A fader
     /// at the top gives `min`; an encoder turned clockwise goes down.
     #[serde(default)]
@@ -211,10 +233,17 @@ fn one() -> f32 {
     1.0
 }
 
+fn hold_ms() -> u64 {
+    400
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModeFile {
     name: String,
+    /// Another mode whose bindings this one starts from: a page of a mode
+    /// shares its pads and knobs, and binds its own encoders.
+    base: Option<String>,
     #[serde(default)]
     bind: Vec<Bind>,
 }
@@ -229,6 +258,9 @@ struct File {
     shift: Option<String>,
     #[serde(default)]
     takeover: Takeover,
+    /// How long a button is held before it is a hold, in milliseconds.
+    #[serde(default = "hold_ms")]
+    hold_ms: u64,
     /// Bindings that hold in every mode, unless the mode rebinds the control.
     #[serde(default)]
     global: Vec<Bind>,
@@ -312,6 +344,15 @@ pub struct Mapper {
     held: HashSet<ControlId>,
     takeover: Takeover,
     grips: HashMap<ControlId, Grip>,
+    /// `taps[mode]` and `holds[mode]`: what a button does when tapped, and
+    /// when held, where the mode says so.
+    taps: Vec<HashMap<ControlId, Bound>>,
+    holds: Vec<HashMap<ControlId, Bound>>,
+    hold_ms: u64,
+    /// When each button with a tap or a hold was pressed, in milliseconds.
+    pressed_at: HashMap<ControlId, u64>,
+    /// The button holding a mode open, and the mode to return to.
+    back: Option<(ControlId, u8)>,
 }
 
 impl Mapper {
@@ -338,6 +379,7 @@ impl Mapper {
         let mut params: Vec<Param> = Vec::new();
         let mut actions: Vec<String> = Vec::new();
         let mut binds = Vec::new();
+        let (mut taps, mut holds) = (Vec::new(), Vec::new());
         let mut looks = Vec::new();
         let mut resets = Vec::new();
         let shift = match &file.shift {
@@ -352,12 +394,30 @@ impl Mapper {
                 return err(format!("mode `{}` is declared twice", mode.name));
             }
             let mut table: HashMap<ControlId, Bound> = HashMap::new();
+            let mut tapped: HashMap<ControlId, Bound> = HashMap::new();
+            let mut held: HashMap<ControlId, Bound> = HashMap::new();
             let mut lit: HashMap<ControlId, Lighting> = HashMap::new();
             let mut reset: HashMap<ControlId, ParamId> = HashMap::new();
-            // Global first, then the mode's own, which may replace them;
-            // within one layer a control is bound once.
-            for (layer, list) in [("global", &file.global), (mode.name.as_str(), &mode.bind)] {
-                let mut seen: Vec<ControlId> = Vec::new();
+            // Global first, then the mode it builds on, then its own; a later
+            // layer may replace an earlier one, and within one layer a
+            // control is bound once.
+            let mut layers = vec![("global", &file.global)];
+            if let Some(base) = &mode.base {
+                let Some(under) = file.mode.iter().find(|m| &m.name == base) else {
+                    return err(format!("mode `{}`: base `{base}` is not a mode", mode.name));
+                };
+                if under.base.is_some() || under.name == mode.name {
+                    return err(format!(
+                        "mode `{}`: base `{base}` builds on another mode itself",
+                        mode.name
+                    ));
+                }
+                layers.push((base.as_str(), &under.bind));
+            }
+            layers.push((mode.name.as_str(), &mode.bind));
+            let mut layer_of: HashMap<ControlId, usize> = HashMap::new();
+            for (depth, (layer, list)) in layers.into_iter().enumerate() {
+                let mut seen: Vec<(ControlId, Gesture)> = Vec::new();
                 for bind in list {
                     let wher = format!("{layer}: `{}`", bind.control);
                     let Some(first) = profile.control(&bind.control, 0) else {
@@ -411,10 +471,10 @@ impl Mapper {
                             group: first.group,
                             index,
                         };
-                        if seen.contains(&control) {
+                        if seen.contains(&(control, bind.on)) {
                             return err(format!("{wher} index {index} is bound twice"));
                         }
-                        seen.push(control);
+                        seen.push((control, bind.on));
                         let target = bind
                             .target
                             .replace("{n}", &(u16::from(index) + 1).to_string());
@@ -489,7 +549,26 @@ impl Mapper {
                                 None => return err(format!("{wher}: `{target}` is not a mode")),
                             },
                         };
-                        table.insert(control, bound);
+                        let gestured =
+                            matches!(bind.action, Action::Toggle | Action::Invoke | Action::Mode);
+                        if bind.on != Gesture::Press && !gestured {
+                            return err(format!(
+                                "{wher}: only toggle, invoke and mode can be on a tap or a hold"
+                            ));
+                        }
+                        // A later layer replaces what an earlier one bound
+                        // to this control, whatever the gesture; one layer
+                        // may bind a tap and a hold side by side.
+                        if layer_of.insert(control, depth) != Some(depth) {
+                            table.remove(&control);
+                            tapped.remove(&control);
+                            held.remove(&control);
+                        }
+                        match bind.on {
+                            Gesture::Press => table.insert(control, bound),
+                            Gesture::Tap => tapped.insert(control, bound),
+                            Gesture::Hold => held.insert(control, bound),
+                        };
                         // A mode's binding replaces a global one's light too.
                         match bind.light {
                             Some(look) => lit.insert(control, (look, bind.pressed, bind.motion)),
@@ -499,6 +578,8 @@ impl Mapper {
                 }
             }
             binds.push(table);
+            taps.push(tapped);
+            holds.push(held);
             looks.push(lit);
             resets.push(reset);
         }
@@ -514,13 +595,76 @@ impl Mapper {
             held: HashSet::new(),
             takeover: file.takeover,
             grips: HashMap::new(),
+            taps,
+            holds,
+            hold_ms: file.hold_ms,
+            pressed_at: HashMap::new(),
+            back: None,
         })
     }
 
     /// The command an event is in the current mode, or `None` for a
-    /// control this mode leaves alone. No allocation.
+    /// control this mode leaves alone. No allocation. As
+    /// [`handle_at`](Self::handle_at) with no time passing: every press is
+    /// a tap.
     pub fn handle(&mut self, event: &ControlEvent) -> Option<Command> {
+        self.handle_at(event, 0)
+    }
+
+    /// As [`handle`](Self::handle), `now_ms` being the time of the event in
+    /// milliseconds from any start: it tells a tap from a hold.
+    pub fn handle_at(&mut self, event: &ControlEvent, now_ms: u64) -> Option<Command> {
         let control = event.control();
+        let mode = usize::from(self.mode);
+        let gestured = self.taps[mode].contains_key(&control)
+            || self.holds[mode].contains_key(&control)
+            || self.back.is_some_and(|(by, _)| by == control);
+        match event {
+            ControlEvent::Pressed { .. } if gestured => {
+                self.held.insert(control);
+                self.pressed_at.insert(control, now_ms);
+                // A held mode opens at once, so it can be played in while
+                // the button is down.
+                if let Some(Bound::Mode { mode: to }) = self.holds[mode].get(&control).copied() {
+                    self.back = Some((control, self.mode));
+                    return (to != self.mode).then(|| {
+                        self.mode = to;
+                        Command::Mode { mode: to }
+                    });
+                }
+                return None;
+            }
+            ControlEvent::Released { .. } if gestured => {
+                self.held.remove(&control);
+                let since = self.pressed_at.remove(&control).unwrap_or(now_ms);
+                let quick = now_ms.saturating_sub(since) < self.hold_ms;
+                // The mode it held open closes, back to the one before;
+                // unless a control in it chose another, which then stays.
+                if let Some((_, before)) = self.back.filter(|(by, _)| *by == control) {
+                    self.back = None;
+                    let opened = self.holds[usize::from(before)].get(&control).copied();
+                    if !matches!(opened, Some(Bound::Mode { mode }) if mode == self.mode) {
+                        return None;
+                    }
+                    self.mode = before;
+                    let tap = quick.then(|| self.taps[usize::from(before)].get(&control).copied());
+                    if let Some(Some(tap)) = tap {
+                        if let Some(command) = self.fire(tap) {
+                            return Some(command);
+                        }
+                    }
+                    return Some(Command::Mode { mode: self.mode });
+                }
+                let mode = usize::from(self.mode);
+                let bound = if quick {
+                    self.taps[mode].get(&control)
+                } else {
+                    self.holds[mode].get(&control)
+                };
+                return bound.copied().and_then(|bound| self.fire(bound));
+            }
+            _ => {}
+        }
         match event {
             ControlEvent::Pressed { .. } => {
                 self.held.insert(control);
@@ -564,6 +708,25 @@ impl Mapper {
                     value.min(127)
                 };
                 let stands = p.min + (p.max - p.min) * f32::from(at) / 127.0;
+                // With shift held it moves the parameter from where it is,
+                // by a fraction of its own move: no jump, no catching up.
+                if self.shift.is_some_and(|shift| self.held.contains(&shift)) {
+                    let before = self.grips.get(&control).filter(|g| g.param == param);
+                    let moved = before.map_or(0.0, |g| stands - g.at);
+                    self.grips.insert(
+                        control,
+                        Grip {
+                            param,
+                            at: stands,
+                            holds: false,
+                        },
+                    );
+                    let next = (p.value + moved * FINE).clamp(p.min, p.max);
+                    return (next != p.value).then(|| {
+                        p.value = next;
+                        Command::SetParam { param, value: next }
+                    });
+                }
                 if self.takeover == Takeover::Pickup {
                     // It has hold if it was the last to set this parameter;
                     // it takes hold by coming within two steps of the
@@ -596,7 +759,9 @@ impl Mapper {
                 })
             }
             (Bound::Nudge { param, step, fast }, ControlEvent::Relative { delta, .. }) => {
+                let shifted = self.shift.is_some_and(|shift| self.held.contains(&shift));
                 let step = match fast {
+                    _ if shifted => step * FINE,
                     Some((held, times)) if self.held.contains(&held) => step * times,
                     _ => step,
                 };
@@ -608,7 +773,18 @@ impl Mapper {
                     Command::SetParam { param, value: next }
                 })
             }
-            (Bound::Toggle { param }, ControlEvent::Pressed { .. }) => {
+            (
+                bound @ (Bound::Toggle { .. } | Bound::Invoke { .. } | Bound::Mode { .. }),
+                ControlEvent::Pressed { .. },
+            ) => self.fire(bound),
+            _ => None,
+        }
+    }
+
+    /// What a button's toggle, invoke or mode binding does when it fires.
+    fn fire(&mut self, bound: Bound) -> Option<Command> {
+        match bound {
+            Bound::Toggle { param } => {
                 let p = &mut self.params[usize::from(param.0)];
                 p.value = if p.value == p.max { p.min } else { p.max };
                 Some(Command::SetParam {
@@ -616,15 +792,11 @@ impl Mapper {
                     value: p.value,
                 })
             }
-            (Bound::Invoke { action }, ControlEvent::Pressed { .. }) => {
-                Some(Command::Invoke { action })
-            }
-            (Bound::Mode { mode }, ControlEvent::Pressed { .. }) => {
-                (mode != self.mode).then(|| {
-                    self.mode = mode;
-                    Command::Mode { mode }
-                })
-            }
+            Bound::Invoke { action } => Some(Command::Invoke { action }),
+            Bound::Mode { mode } => (mode != self.mode).then(|| {
+                self.mode = mode;
+                Command::Mode { mode }
+            }),
             _ => None,
         }
     }
