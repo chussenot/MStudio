@@ -15,7 +15,7 @@ uv = "latest"
 # The engine is not vendored: it is fetched at this commit and built once
 # into .cache/ (needs git, cargo and a C compiler).
 SONOMORPH_REPO = "https://github.com/chussenot/sonomorph"
-SONOMORPH_REV = "4406271e35cf11d2c1670f6a72948e7bb6757f14"
+SONOMORPH_REV = "1af8a1176c5184346b64722b76a4300e8e318b71"
 
 [tasks.default]
 depends = ["render"]
@@ -69,8 +69,9 @@ run = [
   "cd studio && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
 ]
 
-# Needs a Sonomorph checkout next to this repository (studio/Cargo.toml)
-# and, on Linux, the ALSA headers. Arguments go to mstudio:
+# Needs a C compiler and, on Linux, the ALSA headers; cargo fetches
+# Sonomorph at the commit studio/Cargo.toml pins (the same as
+# SONOMORPH_REV). Arguments go to mstudio:
 #   mise run play -- --instrument band_bass
 [tasks.play]
 description = "Play the live rig from the Reloop Keypad Pro"

@@ -41,7 +41,7 @@ use mstudio_control::feedback::{Differ, FeedbackOp, Light, Meaning, Motion, Surf
 use mstudio_control::mapping::{Command, Mapper, ParamId};
 use mstudio_control::midi::Message;
 use mstudio_control::profile::{Encoding, Profile};
-use sonomorph::advanced::{LiveEvent, LiveOutput, Param, Target, TargetKind};
+use sonomorph::advanced::{LiveEvent, LiveOutput, Param, Score, Target, TargetKind};
 
 const PROFILE: &str = include_str!("../../control/profiles/reloop-keypad-pro.toml");
 const MAPPING: &str = include_str!("../../control/mappings/reloop-keypad-pro.default.toml");
@@ -399,17 +399,13 @@ fn light(wanted: &[String]) -> Result<MidiOutputConnection, String> {
 /// How long the device is left alone after it is asked for its display.
 const SETTLE: Duration = Duration::from_millis(200);
 
-/// The tempo a score sets first: its first `tempo <time> <beats a minute>`
-/// line.
-///
-/// shortcut: reads the rig's own file, so a tempo set in a file it
-/// includes is not seen, nor a later change; ask the engine when it can
-/// say its tempo.
-fn score_tempo(score: &str) -> Option<f32> {
-    score.lines().find_map(|line| {
-        let mut words = line.split_whitespace();
-        (words.next() == Some("tempo")).then(|| words.nth(1)?.parse().ok())?
-    })
+/// The tempo a rig starts at, as the engine reads it: its tempo map
+/// (`advanced::Score`, Sonomorph 0.2.0) covers the rig's own `tempo`
+/// lines and those of the files it includes, placed in time. A rig that
+/// does not parse has no tempo; opening it for real reports why.
+fn score_tempo(path: &str) -> Option<f32> {
+    let score = Score::open(path).ok()?;
+    Some(score.bpm_at(0.0) as f32)
 }
 
 /// Taps further apart than this start a new count.
@@ -530,11 +526,7 @@ fn main() -> ExitCode {
     let profile = Profile::from_toml(PROFILE).expect("the shipped profile loads");
     // The tempo the device is given, for its arpeggiator: the one asked
     // for, or the rig's.
-    let mut tempo = tempo_asked.parse().ok().or_else(|| {
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|score| score_tempo(&score))
-    });
+    let mut tempo = tempo_asked.parse().ok().or_else(|| score_tempo(&path));
     let mut mapper = Mapper::from_toml(MAPPING, &profile).expect("the shipped mapping fits it");
     // Where to listen: the port asked for, or the ones the profile names.
     let wanted = port.map_or_else(|| profile.device.inputs.clone(), |port| vec![port]);
@@ -1155,14 +1147,56 @@ mod tests {
     }
 
     #[test]
-    fn a_scores_first_tempo_is_found() {
+    fn a_rigs_starting_tempo_is_found_even_in_an_include() {
+        let dir = std::env::temp_dir().join(format!("mstudio-tempo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let own = write("own.score", "score 1\ntitle Rig\ntempo 0 114\nseed 1\n");
+        assert_eq!(score_tempo(&own), Some(114.0));
+        let later = write("later.score", "score 1\ntempo 0 96.5\ntempo 8 120\n");
         assert_eq!(
-            score_tempo("score 1\ntitle Rig\ntempo 0 114\nseed 1\n"),
-            Some(114.0)
+            score_tempo(&later),
+            Some(96.5),
+            "the first, not a later one"
         );
-        assert_eq!(score_tempo("tempo 0 96.5\ntempo 8 120\n"), Some(96.5));
-        assert_eq!(score_tempo("# tempo 0 90\ntitle no tempo\n"), None);
-        assert_eq!(score_tempo("tempo\n"), None);
+        write("band.inc", "tempo 0 90\ninst keys synth\n");
+        let included = write("included.score", "score 1\ninclude band.inc\n");
+        assert_eq!(
+            score_tempo(&included),
+            Some(90.0),
+            "set in a file it includes"
+        );
+        let none = write("none.score", "score 1\n# tempo 0 90\ntitle no tempo\n");
+        assert_eq!(score_tempo(&none), Some(120.0), "the engine's default");
+        let broken = write("broken.score", "tempo\n");
+        assert_eq!(score_tempo(&broken), None, "a rig that does not parse");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The live engine is the renderer: the rev in Cargo.toml is the
+    /// `SONOMORPH_REV` the renders are made with (../mise.toml).
+    #[test]
+    fn the_live_engine_is_pinned_to_the_renderers_commit() {
+        let quoted = |text: &str, key: &str| -> String {
+            text.lines()
+                .find_map(|line| {
+                    let rest = line.trim().strip_prefix(key)?.trim().strip_prefix('=')?;
+                    Some(rest.trim().trim_matches('"').to_owned())
+                })
+                .unwrap_or_else(|| panic!("no `{key} = ...` line"))
+        };
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let mise = std::fs::read_to_string(format!("{root}/mise.toml")).unwrap();
+        let cargo = std::fs::read_to_string(format!("{root}/studio/Cargo.toml")).unwrap();
+        let sonomorph = cargo
+            .split("[dependencies.sonomorph]")
+            .nth(1)
+            .expect("a sonomorph dependency");
+        assert_eq!(quoted(sonomorph, "rev"), quoted(&mise, "SONOMORPH_REV"));
     }
 
     #[test]

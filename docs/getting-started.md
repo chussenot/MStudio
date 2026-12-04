@@ -10,15 +10,13 @@ description: Install what MStudio needs, play the engine from the Keypad Pro, an
 | For | Needs |
 |---|---|
 | Everything | [mise](https://mise.jdx.dev), which installs Rust and uv from `mise.toml`, and `git` |
-| Playing live | A Sonomorph checkout **next to this repository** (`../sonomorph`), a C compiler, and on Linux the ALSA headers (`libasound2-dev`). Tried on Linux only |
+| Playing live | A C compiler, and on Linux the ALSA headers (`libasound2-dev`); cargo fetches Sonomorph at the pinned commit. Tried on Linux only |
 | Rendering | A C compiler, `python3`, and `ffmpeg` for the MP3 |
 | The documentation | Nothing more: uv fetches MkDocs when needed |
 
-```text
-~/work/
-├── MStudio/      this repository
-└── sonomorph/    the engine, built from source by mstudio
-```
+Both the renderer and the live engine are Sonomorph 0.2.0: `SONOMORPH_REV`
+in `mise.toml` and the `rev` in `studio/Cargo.toml` name the same commit,
+and a test of the studio checks that they do.
 
 ## Play
 
