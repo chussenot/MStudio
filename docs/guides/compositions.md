@@ -54,7 +54,7 @@ the same score gives the same bytes.
 the form, its loudness, peak, crest factor, stereo correlation and balance
 across five bands, then the loudness every eight bars.
 
-!!! note "Two engines"
-    The renders use the engine at the pinned commit; the live studio builds
-    the checkout next to this repository, which may be newer. Pinning the
-    studio too is in the backlog.
+!!! note "One engine"
+    The renders and the live studio use Sonomorph at the same pinned
+    commit: `SONOMORPH_REV` in `mise.toml` and the `rev` in
+    `studio/Cargo.toml`, which a test of the studio keeps equal.

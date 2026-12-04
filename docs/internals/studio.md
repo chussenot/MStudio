@@ -103,9 +103,6 @@ Each is marked `shortcut:` in the code, with when to do better.
 
 - The debug server is hand-written HTTP, for one person on one machine.
 - Bluetooth audio is detected through PipeWire's `wpctl` only.
-- The tempo is read from the rig's own file, not from files it includes.
-- Sonomorph comes from the directory beside the repository, not from the
-  pinned commit the renders use.
 - Pad pressure is read and dropped; nothing uses it yet.
 - If the device is absent at start, `mstudio` exits; it reconnects only
   once it has started.

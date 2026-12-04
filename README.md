@@ -39,8 +39,8 @@ mise run            # compose and render Filament to renders/
 mise run docs-serve # this documentation, on http://127.0.0.1:8000
 ```
 
-`mise` installs Rust and uv. The live studio also needs a Sonomorph checkout
-next to this repository, a C compiler and, on Linux, the ALSA headers.
+`mise` installs Rust and uv. The live studio also needs a C compiler and, on
+Linux, the ALSA headers; cargo fetches Sonomorph at the pinned commit.
 
 ## Read more
 
