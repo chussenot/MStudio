@@ -1,8 +1,0 @@
-{
-  "agent": "beads-curator",
-  "path": ".beads",
-  "acquired_at": "2026-12-05T22:01:24.897217481+00:00",
-  "ttl_secs": 2700,
-  "note": "updating MStudio beads for Music Theory Core 0.1.0 and Sonomorph 0.4.1",
-  "harness": "claude-code"
-}
