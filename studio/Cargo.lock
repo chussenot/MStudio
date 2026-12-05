@@ -448,6 +448,7 @@ dependencies = [
  "libc",
  "midir",
  "mstudio-control",
+ "music-theory-core",
  "sonomorph",
 ]
 
@@ -458,6 +459,11 @@ dependencies = [
  "serde",
  "toml",
 ]
+
+[[package]]
+name = "music-theory-core"
+version = "0.1.0"
+source = "git+https://github.com/chussenot/Music-Theory-Core?rev=fa3dae8d0274cecaa2ee476fb9dded64edff2d34#fa3dae8d0274cecaa2ee476fb9dded64edff2d34"
 
 [[package]]
 name = "ndk"

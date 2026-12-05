@@ -42,6 +42,9 @@ use mstudio_control::feedback::{Differ, FeedbackOp, Light, Meaning, Motion, Surf
 use mstudio_control::mapping::{Command, Mapper, ParamId};
 use mstudio_control::midi::Message;
 use mstudio_control::profile::{Encoding, Profile};
+use music_theory_core::midi::{MidiNote, OctaveConvention};
+use music_theory_core::scale::{Scale, ScalePattern};
+use music_theory_core::{NoteName, PitchClass, SpellingPreference};
 use sonomorph::advanced::{LiveEvent, LiveOutput, Param, Score, Target, TargetKind};
 
 const PROFILE: &str = include_str!("../../control/profiles/reloop-keypad-pro.toml");
@@ -59,29 +62,38 @@ const KIT: [(&str, f32); 8] = [
     ("kit_tom", 48.0),
 ];
 
-/// The scales the pads can play: a name, and the semitones of one octave.
-const SCALES: [(&str, &[u8]); 9] = [
-    ("chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
-    ("major", &[0, 2, 4, 5, 7, 9, 11]),
-    ("minor", &[0, 2, 3, 5, 7, 8, 10]),
-    ("pentatonic", &[0, 2, 4, 7, 9]),
-    ("penta minor", &[0, 3, 5, 7, 10]),
-    ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
-    ("mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
-    ("major blues", &[0, 2, 3, 4, 7, 9]),
-    ("minor blues", &[0, 3, 5, 6, 7, 10]),
+/// The scales the pads can play: the name shown, and the scale itself.
+/// The mapping picks a scale by its place here (`scale.type`), so the
+/// order is part of the mapping's format: add at the end.
+const SCALES: [(&str, ScalePattern); 9] = [
+    ("chromatic", ScalePattern::CHROMATIC),
+    ("major", ScalePattern::MAJOR),
+    ("minor", ScalePattern::NATURAL_MINOR),
+    ("pentatonic", ScalePattern::MAJOR_PENTATONIC),
+    ("penta minor", ScalePattern::MINOR_PENTATONIC),
+    ("dorian", ScalePattern::DORIAN),
+    ("mixolydian", ScalePattern::MIXOLYDIAN),
+    ("major blues", ScalePattern::MAJOR_BLUES),
+    ("minor blues", ScalePattern::MINOR_BLUES),
 ];
-const NOTES: [&str; 12] = [
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-];
-/// The lowest pad's note when the root is C: C3.
-const LOWEST: u8 = 48;
+/// The octave of the lowest pad's root: with the root on C, that pad is C3.
+const LOWEST_OCTAVE: i8 = 3;
+
+/// The name of a root, 0 for C to 11 for B, as the surface shows it:
+/// with a sharp where it needs one.
+fn root_name(root: u8) -> NoteName {
+    PitchClass::from_semitones(i32::from(root)).spell(SpellingPreference::Sharps)
+}
 
 /// The MIDI note of a step of a scale: step 0 is the root, and each run
-/// through the scale is an octave higher.
-fn pitch_of(scale: &[u8], root: u8, step: u16) -> f32 {
-    let (octave, degree) = (step / scale.len() as u16, usize::from(step) % scale.len());
-    f32::from(LOWEST + root) + 12.0 * f32::from(octave) + f32::from(scale[degree])
+/// through the scale is an octave higher. `None` past the top of MIDI,
+/// where there is no note to play.
+fn pitch_of(scale: ScalePattern, root: u8, step: u16) -> Option<f32> {
+    let pitch = Scale::new(root_name(root), scale)
+        .and_then(|scale| scale.pitch_at(LOWEST_OCTAVE, i32::from(step)))
+        .ok()?;
+    let note = MidiNote::from_pitch(pitch.to_absolute(), OctaveConvention::MIDDLE_C4).ok()?;
+    Some(f32::from(note.number()))
 }
 
 /// Whole channel messages out of a raw MIDI byte stream, which may use
@@ -929,12 +941,13 @@ fn main() -> ExitCode {
                             Some(LiveEvent::NoteOff { instrument, pitch })
                         }
                         Some(Command::Play { step, velocity }) => {
-                            let pitch = pitch_of(SCALES[scale].1, root, step);
-                            sounding.insert(step, (keys, pitch));
-                            Some(LiveEvent::NoteOn {
-                                instrument: keys,
-                                pitch,
-                                velocity: SHAPES[shape].1(velocity),
+                            pitch_of(SCALES[scale].1, root, step).map(|pitch| {
+                                sounding.insert(step, (keys, pitch));
+                                LiveEvent::NoteOn {
+                                    instrument: keys,
+                                    pitch,
+                                    velocity: SHAPES[shape].1(velocity),
+                                }
                             })
                         }
                         // Released at the pitch it was started with, whatever
@@ -980,7 +993,7 @@ fn main() -> ExitCode {
                                     }
                                     moved = (
                                         "scale".to_owned(),
-                                        format!("{} {}", NOTES[usize::from(root)], SCALES[scale].0),
+                                        format!("{} {}", root_name(root), SCALES[scale].0),
                                     );
                                     None
                                 }
@@ -1243,8 +1256,9 @@ mod tests {
         let scale = |name: &str| SCALES.iter().find(|s| s.0 == name).unwrap().1;
         let notes = |name, root, steps: std::ops::Range<u16>| {
             steps
-                .map(|step| pitch_of(scale(name), root, step) as u8)
-                .collect::<Vec<_>>()
+                .map(|step| pitch_of(scale(name), root, step).map(|pitch| pitch as u8))
+                .collect::<Option<Vec<_>>>()
+                .expect("within MIDI")
         };
         // C major from C3: the white keys, and C4 on the eighth pad.
         assert_eq!(notes("major", 0, 0..8), [48, 50, 52, 53, 55, 57, 59, 60]);
@@ -1252,6 +1266,44 @@ mod tests {
         assert_eq!(notes("penta minor", 9, 0..7), [57, 60, 62, 64, 67, 69, 72]);
         // Sixteen chromatic pads are sixteen semitones.
         assert_eq!(notes("chromatic", 0, 14..16), [62, 63]);
+        // Past the top of MIDI there is no note: B from B3, seven octaves up.
+        assert_eq!(pitch_of(scale("chromatic"), 11, 12 * 6), None);
+        assert_eq!(pitch_of(scale("chromatic"), 11, 12 * 5 + 8), Some(127.0));
+    }
+
+    /// The scales are the library's; the semitones the pads have always
+    /// played are kept here so that a change of pin cannot move a pad.
+    #[test]
+    fn the_scales_are_the_ones_the_mapping_numbers() {
+        let semitones: [(&str, &[u8]); 9] = [
+            ("chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+            ("major", &[0, 2, 4, 5, 7, 9, 11]),
+            ("minor", &[0, 2, 3, 5, 7, 8, 10]),
+            ("pentatonic", &[0, 2, 4, 7, 9]),
+            ("penta minor", &[0, 3, 5, 7, 10]),
+            ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
+            ("mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+            ("major blues", &[0, 2, 3, 4, 7, 9]),
+            ("minor blues", &[0, 3, 5, 6, 7, 10]),
+        ];
+        for ((name, scale), (expected_name, expected)) in SCALES.iter().zip(semitones) {
+            assert_eq!(*name, expected_name);
+            assert_eq!(scale.len(), expected.len(), "{name}");
+            for root in 0..12 {
+                for (step, above) in expected.iter().enumerate() {
+                    assert_eq!(
+                        pitch_of(*scale, root, step as u16),
+                        Some(f32::from(48 + root + above)),
+                        "{name} on {root}, step {step}"
+                    );
+                }
+            }
+        }
+        let roots: Vec<String> = (0..12).map(|root| root_name(root).to_string()).collect();
+        assert_eq!(
+            roots,
+            ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+        );
     }
 
     #[test]

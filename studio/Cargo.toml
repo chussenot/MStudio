@@ -11,6 +11,12 @@ libc = "0.2.191"
 midir = "0.11.2"
 mstudio-control = { path = "../control" }
 
+[dependencies.music-theory-core]
+# Scales, note names and the pads' notes: Music Theory Core 0.1.0 (tag
+# `0.1.0`). Pinned to the tag's commit, as the engine is below.
+git = "https://github.com/chussenot/Music-Theory-Core"
+rev = "fa3dae8d0274cecaa2ee476fb9dded64edff2d34"
+
 [dependencies.sonomorph]
 # The engine the renders use: Sonomorph 0.3.0 (tag `0.3.0`), the same
 # commit as `SONOMORPH_REV` in ../mise.toml (a test checks the two agree).
