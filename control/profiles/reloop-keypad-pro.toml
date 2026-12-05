@@ -416,7 +416,7 @@ name = "stop_all"
 encoding = "button"
 channel = 2
 number = 83
-source = "B+R (shifted stop)."
+source = "B+R (shifted stop). Seen 2026-12-05: SHIFT + Stop sends 83 at 127 down and 0 up."
 
 [[control]]
 name = "record"

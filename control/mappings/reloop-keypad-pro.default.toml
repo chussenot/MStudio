@@ -872,8 +872,14 @@ action = "invoke"
 target = "snapshot.{n}"
 light = "pending"
 
-# SHIFT + Stop empties every slot. Stop has no light the host can set.
+# SHIFT + Stop empties every slot: the device sends it as its own button
+# (`stop_all`). Stop alone only says so. Neither takes a light from the host.
 [[mode.bind]]
 control = "stop"
+action = "invoke"
+target = "snapshot.clear"
+
+[[mode.bind]]
+control = "stop_all"
 action = "invoke"
 target = "snapshot.clear"
