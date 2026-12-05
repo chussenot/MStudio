@@ -12,11 +12,11 @@ midir = "0.11.2"
 mstudio-control = { path = "../control" }
 
 [dependencies.sonomorph]
-# The engine the renders use: Sonomorph 0.2.0 (tag `0.2.0`), the same
+# The engine the renders use: Sonomorph 0.3.0 (tag `0.3.0`), the same
 # commit as `SONOMORPH_REV` in ../mise.toml (a test checks the two agree).
 # Cargo fetches it, library samples included, so nothing needs to sit
 # beside this repository. To work on the engine and the studio together,
 # point a `[patch]` at a checkout rather than changing this.
 git = "https://github.com/chussenot/sonomorph"
-rev = "1af8a1176c5184346b64722b76a4300e8e318b71"
+rev = "a0f71834b9722a0ebfbbbdab6a959e6c820b362d"
 features = ["render-advanced", "output"]
