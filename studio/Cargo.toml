@@ -18,11 +18,11 @@ git = "https://github.com/chussenot/Music-Theory-Core"
 rev = "fa3dae8d0274cecaa2ee476fb9dded64edff2d34"
 
 [dependencies.sonomorph]
-# The engine the renders use: Sonomorph 0.3.0 (tag `0.3.0`), the same
+# The engine the renders use: Sonomorph 0.4.1 (tag `0.4.1`), the same
 # commit as `SONOMORPH_REV` in ../mise.toml (a test checks the two agree).
 # Cargo fetches it, library samples included, so nothing needs to sit
 # beside this repository. To work on the engine and the studio together,
 # point a `[patch]` at a checkout rather than changing this.
 git = "https://github.com/chussenot/sonomorph"
-rev = "a0f71834b9722a0ebfbbbdab6a959e6c820b362d"
+rev = "cd7cf54579675a81ac6200b0301abe7d22dbb1a7"
 features = ["render-advanced", "output"]

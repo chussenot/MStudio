@@ -15,7 +15,7 @@ uv = "latest"
 # The engine is not vendored: it is fetched at this commit and built once
 # into .cache/ (needs git, cargo and a C compiler).
 SONOMORPH_REPO = "https://github.com/chussenot/sonomorph"
-SONOMORPH_REV = "a0f71834b9722a0ebfbbbdab6a959e6c820b362d"
+SONOMORPH_REV = "cd7cf54579675a81ac6200b0301abe7d22dbb1a7"
 
 [tasks.default]
 depends = ["render"]
