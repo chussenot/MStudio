@@ -774,6 +774,12 @@ fn main() -> ExitCode {
     let mut framer = Framer::default();
     loop {
         if STOP.load(Ordering::Relaxed) {
+            // Nothing held or sustained is left sounding; the display's
+            // blanking below gives the releases time to end.
+            if rig.send(LiveEvent::AllNotesOff).is_err() {
+                eprintln!("could not silence the engine: the queue is full");
+            }
+            println!("all notes off: stopping");
             // Leave the surface dark: every light out, the display blank.
             surface.lights.clear();
             show(&mut lights, &profile, &mut differ, &surface, usize::MAX);
@@ -825,6 +831,12 @@ fn main() -> ExitCode {
                 reading = None;
                 lights = None;
                 eprintln!("{port}: the device is gone; waiting for it");
+                // Its keys can no longer be let go: let go of them all.
+                let _ = rig.send(LiveEvent::AllNotesOff);
+                sustain = Sustain::default();
+                keys_down.clear();
+                sounding.clear();
+                println!("all notes off: the device is gone");
                 if let Some(page) = &page {
                     page.emit("{\"device\":\"gone\"}");
                 }
