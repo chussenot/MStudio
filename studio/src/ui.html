@@ -270,7 +270,8 @@ function onMessage(m) {
   let id = m.group ? `${m.group}:${m.index}` : null;
   if (!id && (kind === 8 || kind === 9)) id = `key:${raw[1]}`;
   if (!id && kind === 14) id = 'x:pitch';
-  if (!id && kind === 11 && raw[1] === 1 && ch === 1) id = 'x:mod';
+  // The studio takes the wheel on the keys' channel only; anything else is unknown.
+  if (!id && kind === 11 && raw[1] === 1 && !m.unknown) id = 'x:mod';
   if (id) { flash(id); if (m.group) show(id, raw); }
   row($('trace'), [hex, m.control || sig(raw), m.command || '', m.engine || (m.dropped ? 'DROPPED' : '')]);
   if (m.param) {

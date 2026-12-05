@@ -710,6 +710,8 @@ fn main() -> ExitCode {
     // The instrument each key down was started on, to end it there.
     let mut keys_down: HashMap<u8, u8> = HashMap::new();
     let mut sustain = Sustain::default();
+    // The keys' channel can be changed on the device: learn it from the notes.
+    let mut keys_channel: u8 = 1;
     let mut shape = 0_usize;
     // Whether the device's own arpeggiator runs: its ARP button is 127
     // while on and 0 while off. While it runs, the device latches notes
@@ -1121,7 +1123,12 @@ fn main() -> ExitCode {
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.
                 Vec::from_iter(match message {
-                    Message::NoteOn { note, velocity, .. } if velocity > 0 => {
+                    Message::NoteOn {
+                        channel,
+                        note,
+                        velocity,
+                    } if velocity > 0 => {
+                        keys_channel = channel;
                         keys_down.insert(note, keys);
                         Some(LiveEvent::NoteOn {
                             instrument: keys,
@@ -1151,12 +1158,14 @@ fn main() -> ExitCode {
                         trace.push_str(",\"engine\":\"sustain\"");
                         None
                     }
-                    // The modulation wheel opens the filter three octaves.
+                    // The modulation wheel opens the filter three octaves. Only
+                    // on the keys' channel: the state dump carries controller 1
+                    // on the strips' channels.
                     Message::ControlChange {
-                        channel: 1,
+                        channel,
                         controller: 1,
                         value,
-                    } => Some(LiveEvent::Set {
+                    } if channel == keys_channel => Some(LiveEvent::Set {
                         target,
                         param: Param::Cutoff,
                         value: 3.0 * f32::from(value) / 127.0,
