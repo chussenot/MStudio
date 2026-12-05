@@ -65,6 +65,16 @@ impl Snapshots {
         if let Some(at) = self.slots.get_mut(slot) {
             *at = Some(sound);
         }
+        self.write()
+    }
+
+    /// Empties every slot, and the file.
+    pub fn clear(&mut self) -> std::io::Result<()> {
+        self.slots.fill(None);
+        self.write()
+    }
+
+    fn write(&self) -> std::io::Result<()> {
         let mut text = String::new();
         for (slot, sound) in self.slots.iter().enumerate() {
             let Some(sound) = sound else { continue };
@@ -143,5 +153,11 @@ mod tests {
         // The mix is not part of a sound.
         assert_eq!(mapper.params()[usize::from(gain.0)].value, -20.0);
         assert!(slots.recall(4, &mut mapper).is_empty());
+
+        let mut slots = slots;
+        slots.clear().unwrap();
+        assert!(!slots.is_full(3));
+        assert!(!Snapshots::load(file.clone()).is_full(3));
+        let _ = std::fs::remove_file(&file);
     }
 }

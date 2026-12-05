@@ -862,6 +862,7 @@ light = "focus"
 # While Clip Launcher is held, each pad is a slot for the played
 # instrument's sound: an empty one (orange) keeps the sound as it is, a full
 # one (green) brings it back, and with SHIFT a full one keeps over it.
+# SHIFT + Stop (red) empties them all.
 [[mode]]
 name = "snapshots"
 
@@ -870,3 +871,10 @@ control = "pad"
 action = "invoke"
 target = "snapshot.{n}"
 light = "pending"
+
+# SHIFT + Stop empties every slot.
+[[mode.bind]]
+control = "stop"
+action = "invoke"
+target = "snapshot.clear"
+light = "muted"

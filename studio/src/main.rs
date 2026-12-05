@@ -1039,6 +1039,18 @@ fn main() -> ExitCode {
                                     moved = ("tempo".to_owned(), format!("{bpm:.0}"));
                                     let _ = write!(trace, ",\"engine\":\"tempo {bpm:.0}\"");
                                 }
+                            } else if called == "snapshot.clear" {
+                                // Every sound at once: only with SHIFT held.
+                                let shifted = shift.is_some_and(|shift| held.contains(&shift));
+                                moved = ("sound".to_owned(), "SHIFT + Stop clears".to_owned());
+                                if shifted {
+                                    if let Err(error) = kept.clear() {
+                                        eprintln!(
+                                            "the slots are cleared, but not written: {error}"
+                                        );
+                                    }
+                                    moved.1 = "all cleared".to_owned();
+                                }
                             } else if let Some(slot) = slot {
                                 // An empty slot keeps the sound; a full one
                                 // brings it back, unless SHIFT says keep over it.
