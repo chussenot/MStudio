@@ -812,7 +812,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sonomorph"
 version = "0.2.0"
-source = "git+https://github.com/chussenot/sonomorph?rev=1af8a1176c5184346b64722b76a4300e8e318b71#1af8a1176c5184346b64722b76a4300e8e318b71"
+source = "git+https://github.com/chussenot/sonomorph?rev=a0f71834b9722a0ebfbbbdab6a959e6c820b362d#a0f71834b9722a0ebfbbbdab6a959e6c820b362d"
 dependencies = [
  "cc",
  "cpal",

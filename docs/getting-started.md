@@ -14,7 +14,7 @@ description: Install what MStudio needs, play the engine from the Keypad Pro, an
 | Rendering | A C compiler, `python3`, and `ffmpeg` for the MP3 |
 | The documentation | Nothing more: uv fetches MkDocs when needed |
 
-Both the renderer and the live engine are Sonomorph 0.2.0: `SONOMORPH_REV`
+Both the renderer and the live engine are Sonomorph 0.3.0: `SONOMORPH_REV`
 in `mise.toml` and the `rev` in `studio/Cargo.toml` name the same commit,
 and a test of the studio checks that they do.
 
