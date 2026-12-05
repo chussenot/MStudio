@@ -26,9 +26,10 @@
 //! The profile names the ports to listen on and the ones to light;
 //! `--port` takes a part of another name to listen on.
 
+mod snapshots;
 mod ui;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -233,6 +234,24 @@ fn paint(
             bright: down || lit.param.is_some(),
         };
         surface.lights.insert(lit.control, light);
+    }
+}
+
+/// In the snapshots mode, a pad whose slot keeps a sound shows it: the
+/// mapping lights every slot as empty.
+fn show_kept(
+    surface: &mut Surface,
+    mapper: &Mapper,
+    kept: &snapshots::Snapshots,
+    pads: &[ControlId],
+) {
+    if mapper.modes()[usize::from(mapper.mode())] != "snapshots" {
+        return;
+    }
+    for (slot, pad) in pads.iter().enumerate() {
+        if let Some(light) = surface.lights.get_mut(pad).filter(|_| kept.is_full(slot)) {
+            light.meaning = Meaning::Playing;
+        }
     }
 }
 
@@ -701,6 +720,13 @@ fn main() -> ExitCode {
     let mut taps: Vec<Instant> = Vec::new();
     // The controls held down, for their pressed look.
     let mut held: BTreeSet<ControlId> = BTreeSet::new();
+    // Sounds kept on the pads, in a file beside the rig.
+    let mut kept =
+        snapshots::Snapshots::load(std::path::Path::new(&path).with_extension("snapshots"));
+    let pads: Vec<ControlId> = (0..snapshots::SLOTS as u8)
+        .filter_map(|at| profile.control("pad", at))
+        .collect();
+    let shift = profile.control("shift", 0);
     paint(
         &mut surface,
         &mapper,
@@ -713,6 +739,7 @@ fn main() -> ExitCode {
                 .then_some(Meaning::Selected)
         },
     );
+    show_kept(&mut surface, &mapper, &kept, &pads);
     // The lights are shown at the top of every turn of the loop, as they
     // look at that moment: a light that blinks is timed here.
     let started = Instant::now();
@@ -836,7 +863,7 @@ fn main() -> ExitCode {
             let target = Target::Instrument(keys);
             // What the page is told of this message: JSON members.
             let mut trace = format!("\"raw\":{:?}", &raw[..len]);
-            let event = if let Some(control) = profile.decode(&message) {
+            let events = if let Some(control) = profile.decode(&message) {
                 // A control of the surface: the mapping says what it does.
                 let id = control.control();
                 let _ = write!(
@@ -868,144 +895,175 @@ fn main() -> ExitCode {
                 if let Some(command) = command {
                     let _ = write!(trace, ",\"command\":{}", ui::js(&format!("{command:?}")));
                 }
-                let event = match command {
-                    Some(Command::Trigger { slot, velocity }) if !kit.is_empty() => {
-                        let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
-                        Some(LiveEvent::NoteOn {
-                            instrument,
-                            pitch,
-                            velocity: SHAPES[shape].1(velocity),
-                        })
-                    }
-                    Some(Command::Release { slot }) if !kit.is_empty() => {
-                        let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
-                        Some(LiveEvent::NoteOff { instrument, pitch })
-                    }
-                    Some(Command::Play { step, velocity }) => {
-                        let pitch = pitch_of(SCALES[scale].1, root, step);
-                        sounding.insert(step, (keys, pitch));
-                        Some(LiveEvent::NoteOn {
-                            instrument: keys,
-                            pitch,
-                            velocity: SHAPES[shape].1(velocity),
-                        })
-                    }
-                    // Released at the pitch it was started with, whatever
-                    // the scale has become since.
-                    Some(Command::Stop { step }) => sounding
-                        .remove(&step)
-                        .and_then(|(instrument, pitch)| sustain.release(instrument, pitch)),
-                    // A fader that has not reached its parameter yet: show
-                    // where the parameter stands, and which way to go.
-                    Some(Command::Approach { param, above }) => {
-                        let p = &mapper.params()[usize::from(param.0)];
-                        let way = if above { "down" } else { "up" };
-                        moved = (p.name.clone(), format!("{:.2} go {way}", p.value));
-                        let _ = write!(trace, ",\"param\":{}", ui::js(&p.name));
-                        None
-                    }
-                    Some(Command::SetParam { param, value }) => {
-                        let (wire, told) = &mut wires[usize::from(param.0)];
-                        let name = &mapper.params()[usize::from(param.0)].name;
-                        let _ = write!(trace, ",\"param\":{},\"value\":{value}", ui::js(name));
-                        moved = (name.clone(), format!("{value:.2}"));
-                        match *wire {
-                            // A bus's fader is heard through its switches.
-                            Some(Wire::Set(Target::Bus(bus), Param::Gain)) => {
-                                mix.gain[usize::from(bus)] = value;
-                                Some(LiveEvent::Set {
-                                    target: Target::Bus(bus),
-                                    param: Param::Gain,
-                                    value: mix.level(usize::from(bus)),
-                                })
-                            }
-                            Some(Wire::Instrument) => {
-                                let at = (value.max(0.0) as usize).min(instruments.len() - 1);
-                                picked = Some(at as u8);
-                                None
-                            }
-                            Some(wire @ (Wire::Scale | Wire::Root)) => {
-                                match wire {
-                                    Wire::Scale => scale = (value as usize).min(SCALES.len() - 1),
-                                    _ => root = (value as u8).min(11),
-                                }
-                                moved = (
-                                    "scale".to_owned(),
-                                    format!("{} {}", NOTES[usize::from(root)], SCALES[scale].0),
-                                );
-                                None
-                            }
-                            Some(wire @ (Wire::Mute(bus) | Wire::Solo(bus))) => {
-                                let switches = match wire {
-                                    Wire::Mute(_) => &mut mix.muted,
-                                    _ => &mut mix.solo,
-                                };
-                                switches[usize::from(bus)] = value != 0.0;
-                                // Either moves other buses too: tell them all.
-                                let levels: Vec<f32> = (0..buses).map(|b| mix.level(b)).collect();
-                                for (b, &value) in levels.iter().enumerate() {
-                                    let _ = rig.send(LiveEvent::Set {
-                                        target: Target::Bus(b as u8),
+                // A command can bring others: a sound recalled moves many
+                // parameters, each as if a control had.
+                let mut queue: VecDeque<Command> = command.into_iter().collect();
+                let mut events = Vec::new();
+                let mut recalled = None;
+                while let Some(command) = queue.pop_front() {
+                    let event = match Some(command) {
+                        Some(Command::Trigger { slot, velocity }) if !kit.is_empty() => {
+                            let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
+                            Some(LiveEvent::NoteOn {
+                                instrument,
+                                pitch,
+                                velocity: SHAPES[shape].1(velocity),
+                            })
+                        }
+                        Some(Command::Release { slot }) if !kit.is_empty() => {
+                            let (instrument, pitch) = kit[usize::from(slot) % kit.len()];
+                            Some(LiveEvent::NoteOff { instrument, pitch })
+                        }
+                        Some(Command::Play { step, velocity }) => {
+                            let pitch = pitch_of(SCALES[scale].1, root, step);
+                            sounding.insert(step, (keys, pitch));
+                            Some(LiveEvent::NoteOn {
+                                instrument: keys,
+                                pitch,
+                                velocity: SHAPES[shape].1(velocity),
+                            })
+                        }
+                        // Released at the pitch it was started with, whatever
+                        // the scale has become since.
+                        Some(Command::Stop { step }) => sounding
+                            .remove(&step)
+                            .and_then(|(instrument, pitch)| sustain.release(instrument, pitch)),
+                        // A fader that has not reached its parameter yet: show
+                        // where the parameter stands, and which way to go.
+                        Some(Command::Approach { param, above }) => {
+                            let p = &mapper.params()[usize::from(param.0)];
+                            let way = if above { "down" } else { "up" };
+                            moved = (p.name.clone(), format!("{:.2} go {way}", p.value));
+                            let _ = write!(trace, ",\"param\":{}", ui::js(&p.name));
+                            None
+                        }
+                        Some(Command::SetParam { param, value }) => {
+                            let (wire, told) = &mut wires[usize::from(param.0)];
+                            let name = &mapper.params()[usize::from(param.0)].name;
+                            let _ = write!(trace, ",\"param\":{},\"value\":{value}", ui::js(name));
+                            moved = (name.clone(), format!("{value:.2}"));
+                            match *wire {
+                                // A bus's fader is heard through its switches.
+                                Some(Wire::Set(Target::Bus(bus), Param::Gain)) => {
+                                    mix.gain[usize::from(bus)] = value;
+                                    Some(LiveEvent::Set {
+                                        target: Target::Bus(bus),
                                         param: Param::Gain,
-                                        value,
-                                    });
+                                        value: mix.level(usize::from(bus)),
+                                    })
                                 }
-                                let told = format!("bus gains {levels:?}");
-                                let _ = write!(trace, ",\"engine\":{}", ui::js(&told));
-                                None
-                            }
-                            Some(Wire::Set(target, param)) => Some(LiveEvent::Set {
-                                target,
-                                param,
-                                value,
-                            }),
-                            Some(Wire::Send(from, aux)) => Some(LiveEvent::SetSend {
-                                from,
-                                aux,
-                                db: value,
-                            }),
-                            None => {
-                                if !std::mem::replace(told, true) {
-                                    println!("`{name}` has no place in the engine yet");
+                                Some(Wire::Instrument) => {
+                                    let at = (value.max(0.0) as usize).min(instruments.len() - 1);
+                                    picked = Some(at as u8);
+                                    None
                                 }
-                                None
+                                Some(wire @ (Wire::Scale | Wire::Root)) => {
+                                    match wire {
+                                        Wire::Scale => {
+                                            scale = (value as usize).min(SCALES.len() - 1)
+                                        }
+                                        _ => root = (value as u8).min(11),
+                                    }
+                                    moved = (
+                                        "scale".to_owned(),
+                                        format!("{} {}", NOTES[usize::from(root)], SCALES[scale].0),
+                                    );
+                                    None
+                                }
+                                Some(wire @ (Wire::Mute(bus) | Wire::Solo(bus))) => {
+                                    let switches = match wire {
+                                        Wire::Mute(_) => &mut mix.muted,
+                                        _ => &mut mix.solo,
+                                    };
+                                    switches[usize::from(bus)] = value != 0.0;
+                                    // Either moves other buses too: tell them all.
+                                    let levels: Vec<f32> =
+                                        (0..buses).map(|b| mix.level(b)).collect();
+                                    for (b, &value) in levels.iter().enumerate() {
+                                        let _ = rig.send(LiveEvent::Set {
+                                            target: Target::Bus(b as u8),
+                                            param: Param::Gain,
+                                            value,
+                                        });
+                                    }
+                                    let told = format!("bus gains {levels:?}");
+                                    let _ = write!(trace, ",\"engine\":{}", ui::js(&told));
+                                    None
+                                }
+                                Some(Wire::Set(target, param)) => Some(LiveEvent::Set {
+                                    target,
+                                    param,
+                                    value,
+                                }),
+                                Some(Wire::Send(from, aux)) => Some(LiveEvent::SetSend {
+                                    from,
+                                    aux,
+                                    db: value,
+                                }),
+                                None => {
+                                    if !std::mem::replace(told, true) {
+                                        println!("`{name}` has no place in the engine yet");
+                                    }
+                                    None
+                                }
                             }
                         }
-                    }
-                    Some(Command::Mode { mode }) => {
-                        println!("mode `{}`", mapper.modes()[usize::from(mode)]);
-                        let _ = write!(trace, ",\"mode\":{mode}");
-                        None
-                    }
-                    Some(Command::Invoke { action }) => {
-                        let name = &mapper.actions()[usize::from(action.0)];
-                        let _ = write!(trace, ",\"action\":{}", ui::js(name));
-                        if name == "velocity.shape" {
-                            shape = (shape + 1) % SHAPES.len();
-                            moved = ("velocity".to_owned(), SHAPES[shape].0.to_owned());
-                        } else if name == "transport.tap" {
-                            // Tap tempo, for the device's arpeggiator.
-                            let now = Instant::now();
-                            if taps.last().is_some_and(|last| now - *last > TAP_PAUSE) {
-                                taps.clear();
-                            }
-                            taps.push(now);
-                            if let Some(bpm) = tapped_tempo(&taps) {
-                                tempo = Some(bpm);
-                                let told = profile.tempo_message(bpm);
-                                if let (Some(out), Some(message)) = (&mut lights, &told) {
-                                    let _ = out.send(message);
-                                }
-                                moved = ("tempo".to_owned(), format!("{bpm:.0}"));
-                                let _ = write!(trace, ",\"engine\":\"tempo {bpm:.0}\"");
-                            }
-                        } else {
-                            println!("`{name}` is not written yet");
+                        Some(Command::Mode { mode }) => {
+                            println!("mode `{}`", mapper.modes()[usize::from(mode)]);
+                            let _ = write!(trace, ",\"mode\":{mode}");
+                            None
                         }
-                        None
-                    }
-                    _ => None,
-                };
+                        Some(Command::Invoke { action }) => {
+                            let name = mapper.actions()[usize::from(action.0)].clone();
+                            let _ = write!(trace, ",\"action\":{}", ui::js(&name));
+                            let slot = name
+                                .strip_prefix("snapshot.")
+                                .and_then(|n| n.parse::<usize>().ok())
+                                .and_then(|n| n.checked_sub(1));
+                            if name == "velocity.shape" {
+                                shape = (shape + 1) % SHAPES.len();
+                                moved = ("velocity".to_owned(), SHAPES[shape].0.to_owned());
+                            } else if name == "transport.tap" {
+                                // Tap tempo, for the device's arpeggiator.
+                                let now = Instant::now();
+                                if taps.last().is_some_and(|last| now - *last > TAP_PAUSE) {
+                                    taps.clear();
+                                }
+                                taps.push(now);
+                                if let Some(bpm) = tapped_tempo(&taps) {
+                                    tempo = Some(bpm);
+                                    let told = profile.tempo_message(bpm);
+                                    if let (Some(out), Some(message)) = (&mut lights, &told) {
+                                        let _ = out.send(message);
+                                    }
+                                    moved = ("tempo".to_owned(), format!("{bpm:.0}"));
+                                    let _ = write!(trace, ",\"engine\":\"tempo {bpm:.0}\"");
+                                }
+                            } else if let Some(slot) = slot {
+                                // An empty slot keeps the sound; a full one
+                                // brings it back, unless SHIFT says keep over it.
+                                let over = shift.is_some_and(|shift| held.contains(&shift));
+                                if !kept.is_full(slot) || over {
+                                    if let Err(error) = kept.store(slot, &mapper) {
+                                        eprintln!("the sound is kept, but not written: {error}");
+                                    }
+                                    moved = ("sound".to_owned(), format!("kept in {}", slot + 1));
+                                } else {
+                                    queue.extend(kept.recall(slot, &mut mapper));
+                                    recalled = Some(slot);
+                                }
+                            } else {
+                                println!("`{name}` is not written yet");
+                            }
+                            None
+                        }
+                        _ => None,
+                    };
+                    events.extend(event);
+                }
+                if let Some(slot) = recalled {
+                    moved = ("sound".to_owned(), format!("from {}", slot + 1));
+                }
                 paint(
                     &mut surface,
                     &mapper,
@@ -1018,10 +1076,11 @@ fn main() -> ExitCode {
                             .then_some(Meaning::Selected)
                     },
                 );
-                event
+                show_kept(&mut surface, &mapper, &kept, &pads);
+                events
             } else {
                 // Not the surface's: the keys and the wheels, played as they are.
-                match message {
+                Vec::from_iter(match message {
                     Message::NoteOn { note, velocity, .. } if velocity > 0 => {
                         keys_down.insert(note, keys);
                         Some(LiveEvent::NoteOn {
@@ -1073,9 +1132,9 @@ fn main() -> ExitCode {
                         trace.push_str(",\"unknown\":true");
                         None
                     }
-                }
+                })
             };
-            if let Some(event) = event {
+            for event in events {
                 let _ = write!(trace, ",\"engine\":{}", ui::js(&format!("{event:?}")));
                 if rig.send(event).is_err() {
                     eprintln!("dropped an event: the queue is full");

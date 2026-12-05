@@ -99,6 +99,14 @@ on = "hold"
 action = "mode"
 target = "mixer"
 
+# Clip Launcher held turns the pads into sixteen slots of sound (the
+# `snapshots` mode).
+[[global]]
+control = "custom"
+on = "hold"
+action = "mode"
+target = "snapshots"
+
 # A mode is a strip bank: the device's Scene button steps through its four
 # banks, lights the bank's LED and says which one it is on (`strip_bank`).
 # The surface so always shows the mode it is in. Sequencer and generative
@@ -849,3 +857,16 @@ index = 3
 action = "mode"
 target = "performance"
 light = "focus"
+
+# ---------------------------------------------- Clip Launcher held: sounds
+# While Clip Launcher is held, each pad is a slot for the played
+# instrument's sound: an empty one (orange) keeps the sound as it is, a full
+# one (green) brings it back, and with SHIFT a full one keeps over it.
+[[mode]]
+name = "snapshots"
+
+[[mode.bind]]
+control = "pad"
+action = "invoke"
+target = "snapshot.{n}"
+light = "pending"
