@@ -1014,16 +1014,16 @@ fn main() -> ExitCode {
                             None
                         }
                         Some(Command::Invoke { action }) => {
-                            let name = mapper.actions()[usize::from(action.0)].clone();
-                            let _ = write!(trace, ",\"action\":{}", ui::js(&name));
-                            let slot = name
+                            let called = mapper.actions()[usize::from(action.0)].clone();
+                            let _ = write!(trace, ",\"action\":{}", ui::js(&called));
+                            let slot = called
                                 .strip_prefix("snapshot.")
                                 .and_then(|n| n.parse::<usize>().ok())
                                 .and_then(|n| n.checked_sub(1));
-                            if name == "velocity.shape" {
+                            if called == "velocity.shape" {
                                 shape = (shape + 1) % SHAPES.len();
                                 moved = ("velocity".to_owned(), SHAPES[shape].0.to_owned());
-                            } else if name == "transport.tap" {
+                            } else if called == "transport.tap" {
                                 // Tap tempo, for the device's arpeggiator.
                                 let now = Instant::now();
                                 if taps.last().is_some_and(|last| now - *last > TAP_PAUSE) {
@@ -1049,11 +1049,27 @@ fn main() -> ExitCode {
                                     }
                                     moved = ("sound".to_owned(), format!("kept in {}", slot + 1));
                                 } else {
-                                    queue.extend(kept.recall(slot, &mut mapper));
+                                    let instrument = mapper.param("keys.instrument");
+                                    let moves = kept.recall(slot, &mut mapper);
+                                    // The instrument first, at once: the
+                                    // settings that follow are its own.
+                                    let at =
+                                        instrument.map(|p| mapper.params()[usize::from(p.0)].value);
+                                    let at = at.map_or(keys, |v| {
+                                        (v.max(0.0) as usize).min(instruments.len() - 1) as u8
+                                    });
+                                    if at != keys {
+                                        keys = at;
+                                        name = instruments[usize::from(at)].clone();
+                                        wires = wiring(&mapper, keys, buses, &aux_names);
+                                    }
+                                    queue.extend(moves.into_iter().filter(|m| {
+                                        !matches!(m, Command::SetParam { param, .. } if Some(*param) == instrument)
+                                    }));
                                     recalled = Some(slot);
                                 }
                             } else {
-                                println!("`{name}` is not written yet");
+                                println!("`{called}` is not written yet");
                             }
                             None
                         }

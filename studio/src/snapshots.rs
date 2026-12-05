@@ -1,8 +1,8 @@
-//! Sounds kept in slots: the values of the played instrument's parameters,
-//! in a text file beside the rig, a slot a line:
+//! Sounds kept in slots: the instrument the keys play and its settings, in
+//! a text file beside the rig, a slot a line:
 //!
 //! ```text
-//! 3 patch.cutoff=4.5 patch.res=0.3 instrument.gain=-6
+//! 3 keys.instrument=10 patch.cutoff=1.5 patch.res=0.3 instrument.gain=-6
 //! ```
 
 use std::path::PathBuf;
@@ -21,9 +21,9 @@ pub struct Snapshots {
 }
 
 /// Whether a parameter is part of the sound, rather than of the mix or the
-/// surface.
+/// surface: the instrument the keys play, and its settings.
 fn of_the_sound(name: &str) -> bool {
-    name.starts_with("instrument.") || name.starts_with("patch.")
+    name == "keys.instrument" || name.starts_with("instrument.") || name.starts_with("patch.")
 }
 
 impl Snapshots {
@@ -109,6 +109,7 @@ mod tests {
         let profile = Profile::from_toml(crate::PROFILE).unwrap();
         let mut mapper = Mapper::from_toml(crate::MAPPING, &profile).unwrap();
         let cutoff = mapper.param("patch.cutoff").unwrap();
+        let instrument = mapper.param("keys.instrument").unwrap();
         let gain = mapper.param("master.gain").unwrap();
         let file = std::env::temp_dir().join(format!("mstudio-snapshots-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
@@ -116,20 +117,28 @@ mod tests {
         let mut slots = Snapshots::load(file.clone());
         assert!(!slots.is_full(3));
         mapper.sync_param(cutoff, 1.5);
+        mapper.sync_param(instrument, 3.0);
         slots.store(3, &mapper).unwrap();
         assert!(slots.is_full(3));
 
         mapper.sync_param(cutoff, -2.0);
+        mapper.sync_param(instrument, 5.0);
         mapper.sync_param(gain, -20.0);
         // Read back from the file: the slot survives a restart.
         let slots = Snapshots::load(file.clone());
         let _ = std::fs::remove_file(&file);
         assert_eq!(
             slots.recall(3, &mut mapper),
-            [Command::SetParam {
-                param: cutoff,
-                value: 1.5
-            }]
+            [
+                Command::SetParam {
+                    param: instrument,
+                    value: 3.0
+                },
+                Command::SetParam {
+                    param: cutoff,
+                    value: 1.5
+                }
+            ]
         );
         // The mix is not part of a sound.
         assert_eq!(mapper.params()[usize::from(gain.0)].value, -20.0);
