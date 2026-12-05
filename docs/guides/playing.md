@@ -32,6 +32,7 @@ value and the way to go: `0.00 go up` (see [Faders do not jump](#faders-do-not-j
 |---|---|
 | **Scene** | Steps through the four modes. The device lights the mode's LED, 1 to 4, beside it |
 | **SHIFT + Scene held** | The first four pads light, one a mode: instrument, mixer, design, performance. A pad chooses, and the mode stays when Scene is let go; let go with no choice, back to where it was. Scene alone cannot do this: the device steps its bank on every press |
+| **Clip Launcher held** | The pads are sixteen slots of sound: the instrument the keys play, and its `instrument.*` and `patch.*` values. An orange pad is empty and keeps the sound as it is; a green one brings its sound back, and the faders then catch up with it. SHIFT + a green pad keeps over it. SHIFT + Stop empties every slot. The slots are kept beside the rig, in `rig.snapshots` |
 | **Keys** | Play the chosen instrument |
 | **Modulation wheel** | Opens the instrument's filter, up to three octaves |
 | **Pitch wheel** | Bends a tone each way. *The unit here sends nothing from it: open question* |

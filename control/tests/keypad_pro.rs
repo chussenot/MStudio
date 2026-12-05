@@ -238,7 +238,8 @@ fn every_mode_of_the_design_is_in_the_mapping() {
             "design.lfo",
             "performance",
             "generative",
-            "scenes"
+            "scenes",
+            "snapshots"
         ]
     );
 }

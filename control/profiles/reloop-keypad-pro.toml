@@ -35,7 +35,8 @@ outputs = ["Keypad Pro"]
 # Seen on the device 2026-12-03: a button keeps the light the host gave it
 # through a press and a release, so nothing need be sent again. A strip
 # button's light belongs to its bank and shows only while that bank is the
-# current one, which is why a light is sent to all four. Tap did not light.
+# current one, which is why a light is sent to all four. Tap did not light,
+# nor did Stop (2026-12-05): the transport buttons seem to take none.
 [lights]
 bright = 0x40
 playing = 0x0C
@@ -415,7 +416,7 @@ name = "stop_all"
 encoding = "button"
 channel = 2
 number = 83
-source = "B+R (shifted stop)."
+source = "B+R (shifted stop). Seen 2026-12-05: SHIFT + Stop sends 83 at 127 down and 0 up."
 
 [[control]]
 name = "record"

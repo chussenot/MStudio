@@ -13,3 +13,6 @@ studio/target/
 .beads/proxieddb/
 *.gate.lock*
 site/
+
+# Sounds kept on the pads, beside a rig: the player's, not the repository's.
+*.snapshots
